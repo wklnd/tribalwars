@@ -28,11 +28,8 @@ public class StatsService {
     private final AchievementCounterRepository counters;
     private final AccountRepository accounts;
 
-    private final GameLock gameLock;
-
     public StatsService(WorldPoints worldPoints, StatSnapshotRepository snapshots, WorldRepository worlds, VillageRepository villages,
-                        BuildingRepository buildings, AchievementCounterRepository counters, AccountRepository accounts, GameLock gameLock) {
-        this.gameLock = gameLock;
+                        BuildingRepository buildings, AchievementCounterRepository counters, AccountRepository accounts) {
         this.worldPoints = worldPoints;
         this.snapshots = snapshots;
         this.worlds = worlds;
@@ -42,10 +39,11 @@ public class StatsService {
         this.accounts = accounts;
     }
 
+    // Without the game lock: it only reads the game and writes its own snapshot rows, and it takes many seconds with
+    // hundreds of NPC accounts, which held up every request.
     @Scheduled(fixedDelayString = "${game.stats-snapshot-ms:300000}", initialDelay = 20000)
     @Transactional
     public void snapshotAll() {
-        gameLock.holdForTransaction(); // until this sweep has committed
         for (World w : worlds.findAll()) snapshot(w);
         snapshots.deleteByTakenAtBefore(Instant.now().minus(KEEP));
     }
