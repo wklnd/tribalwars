@@ -1,9 +1,9 @@
 package se.oscarwiklund.twlan2.backend.service;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.transaction.annotation.Transactional;
 import se.oscarwiklund.twlan2.backend.domain.*;
 import se.oscarwiklund.twlan2.backend.repo.*;
 
@@ -12,19 +12,26 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-// The NPC market sweep reads outside the game lock and fills each offer under it: a fair offer of a real player is
-// still filled by an NPC village's merchants (and the offer is gone), an unfair one is left alone.
+// The NPC market sweep reads in one transaction and fills each offer in its own, under the game lock. Not @Transactional,
+// so those transactions really commit: a fair offer of a real player is filled by an NPC village's merchants and is gone
+// from the database, an unfair one is left alone.
 @SpringBootTest
-@Transactional
 class NpcMarketFillTest {
 
     @Autowired WorldService worlds;
     @Autowired WorldRepository worldRepository;
+    @Autowired AdminService admin;
     @Autowired AccountRepository accounts;
-    @Autowired VillageRepository villages;
     @Autowired MarketOfferRepository offers;
     @Autowired TransportRepository transports;
     @Autowired NpcMarketService npcMarket;
+
+    private World world;
+
+    @AfterEach
+    void deleteWorld() {
+        if (world != null) admin.deleteWorld(world.getId());
+    }
 
     private Account account(String name, boolean npc) {
         Account a = new Account();
@@ -36,7 +43,7 @@ class NpcMarketFillTest {
 
     private MarketOffer offer(Village v, int sell, int buy) {
         MarketOffer o = new MarketOffer();
-        o.setWorldId(v.getWorld().getId());
+        o.setWorldId(world.getId());
         o.setVillageId(v.getId());
         o.setSellResource(Resource.WOOD);
         o.setSellAmount(sell);
@@ -50,11 +57,11 @@ class NpcMarketFillTest {
 
     @Test
     void anNpcFillsAFairPlayerOfferButNotAnUnfairOne() {
-        World world = worlds.createWorld("npc-market-fill-test", 1);
+        world = worlds.createWorld("npc-market-fill-test", 1);
         world.getSettings().put("npcRhythm", "false"); // NPCs always online
-        worldRepository.save(world);
+        world = worldRepository.save(world);
         Village player = worlds.joinWorld(world, account("trader", false));
-        worlds.joinWorld(world, account("npc-trader", true));
+        Village npc = worlds.joinWorld(world, account("npc-trader", true));
 
         MarketOffer fair = offer(player, 1000, 1000);
         MarketOffer unfair = offer(player, 1000, 2000);
@@ -64,7 +71,7 @@ class NpcMarketFillTest {
         assertTrue(offers.findById(unfair.getId()).isPresent(), "the unfair offer is left alone");
         List<Transport> toPlayer = transports.findByTargetVillageId(player.getId());
         assertEquals(1, toPlayer.size());
-        assertTrue(villages.findById(toPlayer.get(0).getOriginVillageId()).orElseThrow().getOwner().isNpc(), "an NPC village sends the clay");
+        assertEquals(npc.getId(), toPlayer.get(0).getOriginVillageId()); // the world's only NPC village
         assertEquals(1000, toPlayer.get(0).getOutClay());
     }
 }
