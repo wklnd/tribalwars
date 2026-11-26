@@ -186,7 +186,7 @@ public class NpcService {
             long tt = System.nanoTime();
             gameLock.run(npcTribes::tick);
             long tm = System.nanoTime();
-            gameLock.run(npcMarket::tick);
+            npcMarket.tick(); // takes the game lock per post and fill itself
             nsTribes = tm - tt;
             nsMarket = System.nanoTime() - tm;
         }
