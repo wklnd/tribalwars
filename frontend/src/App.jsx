@@ -167,9 +167,13 @@ export default function App() {
     if (worldId == null) return;
     try {
       const t0 = performance.now();
+      const asked = getVillageId();
       const v = await api.getVillage();
+      // switched to another village while this was on its way: drop the old village's answer (the switch's own refresh
+      // runs right after this one) instead of switching back to it
+      if (getVillageId() !== asked) return;
       // the backend falls back to the first village when the remembered one is not (or no longer) the player's own
-      if (v.id !== getVillageId()) setVillageId(v.id);
+      if (v.id !== asked) setVillageId(v.id);
       setVillage(v);
       setFetchedAt(Date.now());
       setGenTime(Math.max(0.1, Math.round((performance.now() - t0) * 10) / 10));
