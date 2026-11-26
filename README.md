@@ -6,7 +6,7 @@ A modern, local, clone of **Tribal Wars**, built from scratch with Java and Reac
 
 ## About this fork
 
-This is an unofficial fork of [wklnd/tribalwars](https://github.com/wklnd/tribalwars) with 116 fixes and additions, found while running a world for a small group of players. Each commit is one change and most come with tests. `./gradlew test` passes, and the frontend builds with no new lint warnings.
+This is an unofficial fork of [wklnd/tribalwars](https://github.com/wklnd/tribalwars) with 119 fixes and additions, found while running a world for a small group of players. Each commit is one change and most come with tests. `./gradlew test` passes, and the frontend builds with no new lint warnings.
 
 **Upgrading an existing world:** back it up first (Admin panel → Backup). Some changes add tables and columns (`player_war`, `map_group`, `map_group_entry`, `village_note`), and a few run one-time fixes on startup.
 
@@ -184,6 +184,14 @@ Map and village groups, village notes, overview polish, self-conquest and abando
 - Self-conquest keeps the village's orders and armies
 - Villages falling to the barbarians lose their armies abroad
 - A village over its farm limit can still build the farm and warehouse: levels that take no farm space skip the farm check
+
+### Responsiveness (3)
+
+Requests no longer stall behind long background sweeps, and switching villages no longer jumps back.
+
+- Village switch: a village answer that was already on its way no longer switches back to the old village
+- Stats snapshots no longer take the game lock
+- NPC market: the sweep reads outside the game lock and takes it per post and fill
 
 ---
 
