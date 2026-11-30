@@ -4,6 +4,20 @@ A modern, local, clone of **Tribal Wars**, built from scratch with Java and Reac
 
 > Not affiliated with or published by InnoGames.
 
+## Help Wanted
+I'm currently maintaining the project largely on my own. 
+
+Whether you're interested in:
+
+- Fixing bugs and investigating reported issues
+- Implementing new features
+- Reviewing pull requests
+- Testing changes and reporting feedback
+
+Any contribution is appreciated, big or small.
+
+If you're interested in becoming more involved in the project, feel free to pick up an open issue, submit a pull request, or reach out in Discussions.
+
 ## The World
 
 TWLAN2 recreates the classic Tribal Wars experience as a persistent, singleplayer world.
