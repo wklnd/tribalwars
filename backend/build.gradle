@@ -31,6 +31,8 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// Spring tests get a throwaway in-memory database, never the real save in ./data (a system property beats application.properties).
+	systemProperty 'spring.datasource.url', 'jdbc:h2:mem:twlantest;DB_CLOSE_DELAY=-1'
 }
 
 // bootRun starts the JVM with -XX:TieredStopAtLevel=1 by default (quick start, but the optimizing JIT compiler is switched off):
