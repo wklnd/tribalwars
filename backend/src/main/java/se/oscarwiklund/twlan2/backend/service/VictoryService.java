@@ -282,12 +282,13 @@ public class VictoryService {
         Map<Long, Tribe> tribeByAccount = tribeService.tribeByAccount(world);
         Map<Long, Integer> heldByTribe = new HashMap<>();
         Map<Long, java.util.Set<Integer>> continentsByTribe = new HashMap<>();
+        int mapSize = WorldService.mapSize(world);
         for (Village v : villages.findByWorldAndOwnerType(world, OwnerType.PLAYER)) {
             if (!v.isRune() || v.getOwner() == null) continue;
             Tribe t = tribeByAccount.get(v.getOwner().getId());
             if (t == null) continue;
             heldByTribe.merge(t.getId(), 1, Integer::sum);
-            continentsByTribe.computeIfAbsent(t.getId(), k -> new java.util.HashSet<>()).add(RankingService.continentOf(v.getX(), v.getY()));
+            continentsByTribe.computeIfAbsent(t.getId(), k -> new java.util.HashSet<>()).add(RankingService.continentOf(v.getX(), v.getY(), mapSize));
         }
         for (RankingService.TribeRow row : ranking.rows()) {
             boolean met = VictoryEvaluators.runeMet(heldByTribe.getOrDefault(row.id(), 0),

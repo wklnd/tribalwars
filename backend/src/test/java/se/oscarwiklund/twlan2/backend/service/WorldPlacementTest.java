@@ -44,7 +44,7 @@ class WorldPlacementTest {
         Set<String> taken = new HashSet<>(Set.of("500|500"));
         Random rnd = new Random(1);
         for (int i = 0; i < 50; i++) {
-            int[] s = WorldService.freeSpotNear(taken, rnd, 500, 500);
+            int[] s = WorldService.freeSpotNear(taken, rnd, 500, 500, 1000);
             assertTrue(Math.max(Math.abs(s[0] - 500), Math.abs(s[1] - 500)) >= 2);
         }
         assertEquals(51, taken.size());

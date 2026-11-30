@@ -172,8 +172,11 @@ public class WorldService implements CommandLineRunner {
     // scales it proportionally either way.
     static int[] randomFreeSpot(Set<String> taken, Random rnd, World world) {
         double density = DENSITY * (WorldSettings.number(world, "mapDensity") / 2.5);
-        int mapSize = (int) WorldSettings.number(world, "mapSize");
-        return randomFreeSpot(taken, rnd, autoRadius(taken.size(), density), mapSize);
+        return randomFreeSpot(taken, rnd, autoRadius(taken.size(), density), mapSize(world));
+    }
+
+    static int mapSize(World world) {
+        return (int) WorldSettings.number(world, "mapSize");
     }
 
     static int[] randomFreeSpot(Set<String> taken, Random rnd, int radius) {
@@ -196,21 +199,17 @@ public class WorldService implements CommandLineRunner {
     }
 
     // A free field 2-5 fields from (x, y): where a barbarian village next to a fresh player goes.
-    static int[] freeSpotNear(Set<String> taken, Random rnd, int x, int y) {
+    static int[] freeSpotNear(Set<String> taken, Random rnd, int x, int y, int mapSize) {
         for (int attempt = 0; attempt < 500; attempt++) {
             double angle = rnd.nextDouble() * 2 * Math.PI;
             double dist = 2 + rnd.nextDouble() * 3.5;
-            int nx = clampCoord((int) Math.round(x + dist * Math.cos(angle)));
-            int ny = clampCoord((int) Math.round(y + dist * Math.sin(angle)));
+            int nx = clampCoord((int) Math.round(x + dist * Math.cos(angle)), mapSize);
+            int ny = clampCoord((int) Math.round(y + dist * Math.sin(angle)), mapSize);
             if (Math.max(Math.abs(nx - x), Math.abs(ny - y)) < 2 || taken.contains(nx + "|" + ny)) continue;
             taken.add(nx + "|" + ny);
             return new int[]{nx, ny};
         }
-        return randomFreeSpot(taken, rnd);
-    }
-
-    private static int clampCoord(int v) {
-        return clampCoord(v, 1000);
+        return randomFreeSpot(taken, rnd, autoRadius(taken.size()), mapSize);
     }
 
     private static int clampCoord(int v, int mapSize) {
@@ -273,7 +272,7 @@ public class WorldService implements CommandLineRunner {
         barbarian.setName("Abandoned Camp");
         barbarian.setWorld(world);
         barbarian.setOwnerType(OwnerType.BARBARIAN);
-        int[] near = freeSpotNear(taken, rnd, x, y);
+        int[] near = freeSpotNear(taken, rnd, x, y, mapSize(world));
         barbarian.setX(near[0]);
         barbarian.setY(near[1]);
         barbarian.setBonusCode(BonusType.roll(rnd, world));

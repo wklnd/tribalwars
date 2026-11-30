@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { UNITS, fmtDuration, onTime } from "../lib/data";
-import { commandInfo } from "../lib/military";
+import { commandInfo, continentOf } from "../lib/military";
 import { Timer } from "../lib/ui";
 import {
   DEFAULT_ORDER, SCENE, WIDGET_TITLES, absInt, bigImageFile, greyInt, isNight, lsGet, lsSet, popCost, prodUnit,
@@ -507,7 +507,7 @@ function Notes() {
   );
 }
 
-const displayName = (v) => `${v.name} (${v.x}|${v.y}) K${Math.floor(v.y / 100)}${Math.floor(v.x / 100)}`;
+const displayName = (v) => `${v.name} (${v.x}|${v.y}) ${continentOf(v)}`;
 
 /* ---------- page ---------- */
 export function OverviewScreen({ village, villages = [], go, onBuild, busy, onCancelBuild, fetchedAt }) {

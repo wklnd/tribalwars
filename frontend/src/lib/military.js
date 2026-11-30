@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { levelOf } from "./data";
 import { recruitFactor } from "./bonus";
+import { continentOf } from "./map";
 
 const UNIT_DATA = [
  {
@@ -298,7 +299,7 @@ export function commandInfo(m, nameOf) {
   return { icon: "attack", label: `Attack on ${name}` };
 }
 
-export const continentOf = (v) => "K" + Math.floor(v.y / 100) + Math.floor(v.x / 100);
+export { continentOf };
 export const villageDisplayName = (v) => `${v.name} (${v.x}|${v.y}) ${continentOf(v)}`;
 
 const pad2 = (n) => String(n).padStart(2, "0");

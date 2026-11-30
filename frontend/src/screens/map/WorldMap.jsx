@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useRef, useState } from "react";
-import { WORLDMAP_SIZE, drawWorldMap, loadSetting, saveSetting } from "../../lib/map";
+import { WORLDMAP_SIZE, drawWorldMap, worldmapBias, loadSetting, saveSetting } from "../../lib/map";
 
 const FILTERS = [
   ["barbarian", "worldmap_barbarian_toggle", "Barbarians"],
@@ -57,7 +57,7 @@ export function WorldMap({ open, infos, onClose, onPick }) {
   const onImageClick = (e) => {
     e.preventDefault();
     const r = e.currentTarget.getBoundingClientRect();
-    const bias = 500 - WORLDMAP_SIZE / 2;
+    const bias = worldmapBias();
     onPick(Math.floor(e.clientX - r.left + bias), Math.floor(e.clientY - r.top + bias));
   };
 

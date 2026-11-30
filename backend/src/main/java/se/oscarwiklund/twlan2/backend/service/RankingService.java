@@ -35,8 +35,9 @@ public class RankingService {
         this.members = members;
     }
 
-    public static int continentOf(int x, int y) {
-        return (y / 100) * 10 + x / 100;
+    // Worlds above 1000 fields have more than 10 continents per axis: K<yy><xx> (e.g. K2525) instead of K<y><x>.
+    public static int continentOf(int x, int y, int mapSize) {
+        return (y / 100) * (mapSize > 1000 ? 100 : 10) + x / 100;
     }
 
     private static class Tally {
@@ -48,9 +49,10 @@ public class RankingService {
     private Map<Long, Tally> tallies(World world, Integer continent, Set<Integer> continents) {
         Map<Long, Integer> villagePoints = worldPoints.byVillage(world);
         Map<Long, Tally> out = new HashMap<>();
+        int mapSize = WorldService.mapSize(world);
         for (Village v : villages.findByWorld(world)) {
             if (v.getOwner() == null || v.getOwnerType() != OwnerType.PLAYER) continue;
-            int c = continentOf(v.getX(), v.getY());
+            int c = continentOf(v.getX(), v.getY(), mapSize);
             continents.add(c);
             if (continent != null && c != continent) continue;
             Tally t = out.computeIfAbsent(v.getOwner().getId(), id -> new Tally());

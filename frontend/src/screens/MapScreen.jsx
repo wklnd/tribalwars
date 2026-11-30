@@ -9,6 +9,8 @@ import { pushRecent } from "../lib/targets";
 import {
   BIAS,
   BOUND,
+  MAP_SIZE,
+  xyKey,
   CTX_TITLES,
   DEFAULT_MAP_SIZE,
   DEFAULT_MINIMAP_SIZE,
@@ -124,14 +126,14 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
   }, [villages, village, tribe]);
   const infos = useMemo(() => JSON.parse(infoJson), [infoJson]);
   const vsig = useMemo(() => hashStr(infoJson), [infoJson]);
-  const vmap = useMemo(() => new Map(infos.map((v) => [v.x * 1000 + v.y, v])), [infos]);
+  const vmap = useMemo(() => new Map(infos.map((v) => [xyKey(v.x, v.y), v])), [infos]);
 
   /* ---- map state: viewport position (px of the top-left corner) and box sizes (px) ---- */
   const [sizePx, setSizePx] = useState(() => toPx(validSize(loadSetting("size", null), DEFAULT_MAP_SIZE)));
   const [miniPx, setMiniPx] = useState(() => validSize(loadSetting("minisize", null), DEFAULT_MINIMAP_SIZE).map((n) => n * MINI));
   const [pos, setPos] = useState(() => {
     // "map:500,499" (e.g. "Center on map" of a village page) opens the map on those coordinates
-    const m = /^(\d{1,3}),(\d{1,3})$/.exec(focusAt ?? "");
+    const m = /^(\d{1,4}),(\d{1,4})$/.exec(focusAt ?? "");
     return m ? focusPos(Number(m[1]), Number(m[2]), sizePx) : focusPos(village.x, village.y, sizePx);
   });
   const posRef = useRef(pos);
@@ -315,7 +317,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
   const onMapMouseMove = (e) => {
     if (dragging.current) return;
     const [x, y] = tileAt(e);
-    const v = vmap.get(x * 1000 + y);
+    const v = vmap.get(xyKey(x, y));
     const away = !ctx || Math.abs(x - ctx.x) >= 2 || Math.abs(y - ctx.y) >= 2;
     if (v && inViewport(viewport(pos, sizePx), x, y) && away) {
       setCtx(null);
@@ -331,7 +333,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
     e.preventDefault();
     if (mover.isDirty()) return;
     const [x, y] = tileAt(e);
-    const v = vmap.get(x * 1000 + y);
+    const v = vmap.get(xyKey(x, y));
     if (!v) return setCtx(null);
     if (!ctxEnabled) return nav(null, `info_village:${v.id}`);
     if (ctx && ctx.x === x && ctx.y === y) return nav(null, `info_village:${v.id}`); // second click: open the village info
@@ -449,7 +451,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
   }
 
   const axisY = [];
-  for (let c = Math.max(0, center[1] - AXIS_RANGE); c < Math.min(1000, center[1] + AXIS_RANGE); c++) {
+  for (let c = Math.max(0, center[1] - AXIS_RANGE); c < Math.min(MAP_SIZE, center[1] + AXIS_RANGE); c++) {
     axisY.push(
       <div key={c} style={{ height: TILE[1], lineHeight: TILE[1] + "px", verticalAlign: "middle", position: "absolute", top: c * TILE[1] - BIAS, left: 0 }}>
         {c}
@@ -457,7 +459,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
     );
   }
   const axisX = [];
-  for (let c = Math.max(0, center[0] - AXIS_RANGE); c < Math.min(1000, center[0] + AXIS_RANGE); c++) {
+  for (let c = Math.max(0, center[0] - AXIS_RANGE); c < Math.min(MAP_SIZE, center[0] + AXIS_RANGE); c++) {
     axisX.push(
       <div key={c} style={{ width: TILE[0], textAlign: "center", position: "absolute", left: c * TILE[0] - BIAS, top: 0 }}>
         {c}
@@ -536,12 +538,12 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
                       <td style={{ padding: 0 }}>
                         <div style={{ position: "relative" }} id="map_wrap" ref={wrapRef}>
                           <div id="map_coord_y_wrap" style={{ height: sizePx[1] - AXIS_X_H }}>
-                            <div id="map_coord_y" style={{ position: "absolute", left: 0, top: -(pos[1] - BIAS), height: 38000, overflow: "visible" }}>
+                            <div id="map_coord_y" style={{ position: "absolute", left: 0, top: -(pos[1] - BIAS), height: MAP_SIZE * TILE[1], overflow: "visible" }}>
                               {axisY}
                             </div>
                           </div>
                           <div id="map_coord_x_wrap" style={{ width: sizePx[0] }}>
-                            <div id="map_coord_x" style={{ position: "absolute", left: -(pos[0] - BIAS), top: 0, width: 53000, overflow: "visible" }}>
+                            <div id="map_coord_x" style={{ position: "absolute", left: -(pos[0] - BIAS), top: 0, width: MAP_SIZE * TILE[0], overflow: "visible" }}>
                               {axisX}
                             </div>
                           </div>

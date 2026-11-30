@@ -1,3 +1,4 @@
+import { setMapSize } from "./lib/map";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { api, getStoredWorld, setWorldId, getToken, setToken, getVillageId, setVillageId } from "./api";
 import { fmtClock, fmtDate, villagePoints, setPlayerName, PLAYER_NAME } from "./lib/data";
@@ -43,6 +44,7 @@ const VICTORY_LABELS = { DOMINATION: "Domination", WAR: "The war", RUNE: "The ra
 
 export default function App() {
   const [village, setVillage] = useState(null);
+  if (village) setMapSize(village.mapSize ?? 1000); // before the screens below read BOUND/MAP_SIZE
   const [villages, setVillages] = useState([]);
   const [reports, setReports] = useState([]);
   const [error, setError] = useState(null);

@@ -193,7 +193,7 @@ public class MarketService {
         if (sell == null || buy == null || sell == buy) throw new MarketException("Offer and request have to be different resources");
         if (sellAmount < 1 || buyAmount < 1 || sellAmount > 100_000 || buyAmount > 100_000) throw new MarketException("Enter the amounts of the offer");
         if (times < 1 || times > MAX_TIMES) throw new MarketException("The offer can be accepted 1 to " + MAX_TIMES + " times");
-        if (maxDistance < 0 || maxDistance > 999) throw new MarketException("Invalid maximum distance");
+        if (maxDistance < 0 || maxDistance > 100_000) throw new MarketException("Invalid maximum distance");
         double ratio = (double) buyAmount / sellAmount;
         if (ratio < 0.1 || ratio > 10) throw new MarketException("The exchange ratio has to be between 1:10 and 10:1");
         if (offers.findByVillageId(v.getId()).size() >= MAX_OFFERS_PER_VILLAGE) {

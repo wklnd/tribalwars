@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { BIAS, BOUND, SUB, TILE, rgb, terrainSprite } from "../../lib/map";
+import { BIAS, BOUND, SUB, TILE, rgb, terrainSprite, xyKey } from "../../lib/map";
 
 /* One 5x5-tile "sector" of #map_container, as TWMap.mapHandler.spawnSector builds it:
    a root div, two 1px border lines (heavier on continent borders) and one absolutely
@@ -42,7 +42,7 @@ export const MapSector = memo(function MapSector({ sx, sy, vmap }) {
       if (y < BOUND[1] || y > BOUND[3]) continue;
       const left = tx * TILE[0];
       const top = ty * TILE[1];
-      const v = vmap.get(x * 1000 + y);
+      const v = vmap.get(xyKey(x, y));
       if (v) {
         tiles.push(...cmdIcons(v, left, top));
         tiles.push(

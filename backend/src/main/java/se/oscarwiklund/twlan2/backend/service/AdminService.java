@@ -238,7 +238,7 @@ public class AdminService {
         Set<String> taken = new HashSet<>();
         Random rnd = new Random();
         for (Village v : all) {
-            int[] spot = WorldService.randomFreeSpot(taken, rnd, radius);
+            int[] spot = WorldService.randomFreeSpot(taken, rnd, radius, WorldService.mapSize(w));
             v.setX(spot[0]);
             v.setY(spot[1]);
         }
@@ -383,7 +383,7 @@ public class AdminService {
         Random rnd = new Random();
         List<Long> created = new ArrayList<>();
         for (int i = 0; i < req.amount(); i++) {
-            int[] spot = spread == null ? WorldService.randomFreeSpot(taken, rnd) : WorldService.randomFreeSpot(taken, rnd, spread);
+            int[] spot = spread == null ? WorldService.randomFreeSpot(taken, rnd, w) : WorldService.randomFreeSpot(taken, rnd, spread, WorldService.mapSize(w));
             int x = spot[0], y = spot[1];
 
             Village v = new Village();
@@ -424,7 +424,7 @@ public class AdminService {
         int lo = Integer.MAX_VALUE, hi = 0;
         long total = 0;
         for (int i = 0; i < req.amount(); i++) {
-            int[] spot = spread == null ? WorldService.randomFreeSpot(taken, rnd) : WorldService.randomFreeSpot(taken, rnd, spread);
+            int[] spot = spread == null ? WorldService.randomFreeSpot(taken, rnd, w) : WorldService.randomFreeSpot(taken, rnd, spread, WorldService.mapSize(w));
             int x = spot[0], y = spot[1];
 
             boolean rune = se.oscarwiklund.twlan2.backend.service.victory.RuneVillage.roll(rnd, runeParams);

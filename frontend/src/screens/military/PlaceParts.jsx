@@ -221,7 +221,7 @@ export function TargetField({ village, villages, type, setType, text, setText, c
     setShowList(true);
     setSelected(null);
     if (type === "coord") {
-      const m = val.match(/^(\d{1,3})\|(\d{1,3})$/);
+      const m = val.match(/^(\d{1,4})\|(\d{1,4})$/);
       const v = m && villages.find((x) => x.x === Number(m[1]) && x.y === Number(m[2]));
       if (v) confirm(v);
     }

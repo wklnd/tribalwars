@@ -42,7 +42,7 @@ export function PlaceScreen({ village, villages = [], reports = [], onAttack, on
 
   const resolveTarget = () => {
     if (confirmedTarget) return confirmedTarget;
-    const m = text.match(/^\s*(\d{1,3})\s*\|\s*(\d{1,3})\s*$/);
+    const m = text.match(/^\s*(\d{1,4})\s*\|\s*(\d{1,4})\s*$/);
     if (m) return villages.find((v) => v.x === Number(m[1]) && v.y === Number(m[2])) ?? "invalid";
     if (text.trim()) {
       const t = text.trim().toLowerCase();

@@ -1,3 +1,4 @@
+import { continentOf } from "../lib/map";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { resClass } from "../lib/data";
@@ -84,7 +85,7 @@ export function HeaderInfo({ village, go, now, fetchedAt, onSwitchVillage, onSel
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [groupsRect, setGroupsRect] = useState(null);
   const cap = village.warehouseCapacity;
-  const continent = "K" + Math.floor(village.y / 100) + Math.floor(village.x / 100);
+  const continent = continentOf(village);
   const dt = Math.max(0, ((now ?? Date.now()) - (fetchedAt ?? Date.now())) / 1000);
   const tick = (value, perHour) => Math.min(cap, value + ((perHour ?? 0) / 3600) * dt);
   const link = (target) => (e) => go(e, target);

@@ -1,5 +1,6 @@
 import { memo, useRef } from "react";
 import {
+  BOUND,
   HAS_CANVAS,
   MINI,
   MINI_SECTOR,
@@ -47,7 +48,7 @@ export function MiniMap({ mapPos, sizePx, miniPx, vmap, vsig, playerId, villageI
   const s1 = [Math.floor((px + miniPx[0]) / SECTOR_PX), Math.floor((py + miniPx[1]) / SECTOR_PX)];
   for (let sx = s0[0]; sx <= s1[0]; sx++) {
     for (let sy = s0[1]; sy <= s1[1]; sy++) {
-      if (sx < 0 || sy < 0 || sx * MINI_SECTOR > 999 || sy * MINI_SECTOR > 999) continue;
+      if (sx < 0 || sy < 0 || sx * MINI_SECTOR > BOUND[2] || sy * MINI_SECTOR > BOUND[3]) continue;
       sectors.push(<MiniSector key={`${sx}_${sy}`} sx={sx} sy={sy} vmap={vmap} vsig={vsig} playerId={playerId} villageId={villageId} />);
     }
   }

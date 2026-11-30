@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { PLAYER_NAME, villagePoints } from "../lib/data";
 import { ModeMenu } from "../lib/ui";
+import { continentByXY, continentName } from "../lib/map";
 import { Wars } from "./ally/Wars";
 
 /* Mirrors templates ranking/index.php + navi.php + player.php + ally.php of the original.
@@ -158,8 +159,7 @@ function Podium({ rows, label, href }) {
   );
 }
 
-const continentOfVillage = (v) => Math.floor(v.y / 100) * 10 + Math.floor(v.x / 100);
-const continentName = (c) => "K" + String(c).padStart(2, "0");
+const continentOfVillage = (v) => continentByXY(v.x, v.y);
 
 function ContinentForm({ continents, value, onChange }) {
   return (

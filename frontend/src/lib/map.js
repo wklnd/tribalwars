@@ -8,7 +8,15 @@ export const SUB = 5; // main map "sector" = 5x5 tiles (TWMap.mapSubSectorSize)
 export const MINI = 5; // minimap px per tile
 export const MINI_SECTOR = 50; // minimap sector = 50x50 tiles (250px topo image)
 export const BIAS = 26500; // FreeMap bias of the main map (keeps css offsets small)
-export const BOUND = [0, 0, 999, 999]; // TWMap.scrollBound
+// The world's size (fields per axis, 1000 on the original); set from the village DTO by App via setMapSize.
+export let MAP_SIZE = 1000;
+export let BOUND = [0, 0, 999, 999]; // TWMap.scrollBound
+export function setMapSize(n) {
+  MAP_SIZE = n > 0 ? n : 1000;
+  BOUND = [0, 0, MAP_SIZE - 1, MAP_SIZE - 1];
+}
+// Key of a field in the village lookup maps (x * 1000 + y collides once y reaches 1000).
+export const xyKey = (x, y) => x * 100000 + y;
 export const CON = { CON_COUNT: 10, SEC_COUNT: 20, SUB_COUNT: 5 };
 export const MAP_SIZES = [4, 5, 7, 9, 11, 13, 15, 20, 30]; // #map_chooser_select
 export const MINIMAP_SIZES = [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]; // #minimap_chooser_select
@@ -32,11 +40,15 @@ export const COLORS = {
 };
 export const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
+// Worlds above 1000 fields have more than 10 continents per axis: K<yy><xx> (K2525) instead of K<y><x> (K45).
+const conDigits = () => (MAP_SIZE > 1000 ? 2 : 1);
 export const continentByXY = (x, y) => {
   const cx = Math.floor(x / (CON.SEC_COUNT * CON.SUB_COUNT));
   const cy = Math.floor(y / (CON.SEC_COUNT * CON.SUB_COUNT));
-  return cx + cy * CON.CON_COUNT;
+  return cx + cy * 10 ** conDigits();
 };
+export const continentName = (c) => "K" + String(c).padStart(2 * conDigits(), "0");
+export const continentOf = (v) => continentName(continentByXY(v.x, v.y));
 
 /* ---- FreeMap maths (positions are the pixel offset of the viewport's top-left corner) ---- */
 export const sizeTiles = (sizePx) => [Math.floor(sizePx[0] / TILE[0]), Math.floor(sizePx[1] / TILE[1])];
@@ -187,8 +199,8 @@ export function drawTopoSector(sx, sy, vmap, cacheKey) {
     for (let tx = 0; tx < MINI_SECTOR; tx++) {
       const x = sx + tx;
       const y = sy + ty;
-      if (x < 0 || y < 0 || x > 999 || y > 999) continue;
-      const v = vmap.get(x * 1000 + y);
+      if (x < 0 || y < 0 || x > BOUND[2] || y > BOUND[3]) continue;
+      const v = vmap.get(xyKey(x, y));
       const ox = tx * MINI;
       const oy = ty * MINI;
       ctx.fillStyle = TOPO.line;
@@ -222,6 +234,8 @@ export const topoFallbackSrc = (playerId, villageId, x, y) =>
 
 /* ---- world map image (page.php?page=worldmap_image) ---- */
 export const WORLDMAP_SIZE = 650;
+// first field shown by the 650-field world map image: centred on the middle of the world
+export const worldmapBias = () => MAP_SIZE / 2 - WORLDMAP_SIZE / 2;
 export function drawWorldMap(infos, flags) {
   if (!HAS_CANVAS) return null;
   const canvas = document.createElement("canvas");
@@ -229,11 +243,11 @@ export function drawWorldMap(infos, flags) {
   canvas.height = WORLDMAP_SIZE;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  const bias = 500 - WORLDMAP_SIZE / 2;
+  const bias = worldmapBias();
   ctx.fillStyle = "rgb(88,118,27)";
   ctx.fillRect(0, 0, WORLDMAP_SIZE, WORLDMAP_SIZE);
   ctx.fillStyle = "#000";
-  for (let c = 0; c <= 1000; c += 100) {
+  for (let c = 0; c <= MAP_SIZE; c += 100) {
     const p = c - bias;
     if (p >= 0 && p < WORLDMAP_SIZE) {
       ctx.fillRect(p, 0, 1, WORLDMAP_SIZE);
@@ -362,7 +376,8 @@ export function xProcess(xv, yv) {
     const y = part[1].length !== 0 ? parseInt(part[1], 10) : undefined;
     return { x: Number.isNaN(x) ? "" : String(x), y: y === undefined || Number.isNaN(y) ? yv : String(y), focusY: true };
   }
-  if (xv.length === 3 && yv.length === 0) return { x: xv, y: yv, focusY: true };
-  if (xv.length > 3) return { x: xv.substr(0, 3), y: xv.substring(3), focusY: true };
+  const digits = String(MAP_SIZE - 1).length;
+  if (xv.length === digits && yv.length === 0) return { x: xv, y: yv, focusY: true };
+  if (xv.length > digits) return { x: xv.substr(0, digits), y: xv.substring(digits), focusY: true };
   return { x: xv, y: yv, focusY: false };
 }

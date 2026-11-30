@@ -46,7 +46,8 @@ public record VillageStateDto(
         MerchantsDto merchants,
         int newMails,
         Integer bonus,
-        WorldVictoryDto worldVictory
+        WorldVictoryDto worldVictory,
+        int mapSize
 ) {
     public record WorldVictoryDto(String type, Long wonTribeId, String wonTribeName, Instant wonAt) {}
 

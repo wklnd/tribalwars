@@ -211,7 +211,8 @@ public class GameFacade {
                 new MerchantsDto(marketService.totalMerchants(village), marketService.availableMerchants(village), MarketService.CAPACITY),
                 (int) mailService.unreadCount(village.getOwner(), village.getWorld()),
                 bonusCode(village),
-                worldVictoryDto(village.getWorld())
+                worldVictoryDto(village.getWorld()),
+                village.getWorld() == null ? 1000 : (int) WorldSettings.number(village.getWorld(), "mapSize")
         );
     }
 
