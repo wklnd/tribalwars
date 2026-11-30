@@ -5,22 +5,40 @@
 // bundle has no such page, so the tables use its .vis styling.
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { continentOf } from "../lib/military";
+import { continentOf, fmtOnTime } from "../lib/military";
 import { AwardImage } from "./achievements/AchievementsScreen";
+import { hashOf } from "../lib/nav";
 
 const fmt = (n) => Number(n).toLocaleString("de-DE");
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "");
 
 export const profileTarget = (name) => "info_player:p_" + name;
 
+// How a war with an NPC came about, from the player's side.
+function warOrigin(w, go) {
+  if (w.viaTribe) {
+    return (
+      <>
+        via the tribe {w.tribeId ? <a href={hashOf("info_ally:" + w.tribeId)} onClick={(e) => go(e, "info_ally:" + w.tribeId)}>{w.tribeName}</a> : w.tribeName}: declared
+        on <a href={hashOf(profileTarget(w.declaredOn))} onClick={(e) => go(e, profileTarget(w.declaredOn))}>{w.declaredOn}</a>, peace is made with them
+      </>
+    );
+  }
+  return w.declaredBy === "PLAYER" ? "declared by you" : "declared by them after your attack";
+}
+
+const peaceOpen = (w) => new Date(w.peaceFrom) <= new Date();
+
 export function ProfileScreen({ name, go }) {
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
 
   useEffect(() => {
     let alive = true;
     setProfile(null);
     setError(null);
+    setActionError(null);
     const load = () => api.player(name ?? "me").then((p) => alive && setProfile(p)).catch((e) => alive && setError(e.message));
     load();
     const id = setInterval(load, 10000);
@@ -31,6 +49,22 @@ export function ProfileScreen({ name, go }) {
   if (!profile) return <p>Loading…</p>;
 
   const p = profile;
+  const war = p.war;
+
+  const act = (call) => call(p.name).then(setProfile).then(() => setActionError(null)).catch((e) => setActionError(e.message));
+  const declareWar = (e) => {
+    e.preventDefault();
+    const hours = p.warPeaceHours;
+    const text = !p.npcsAttack
+      ? `Declare war on ${p.name}?\n\nNPCs never attack on this world, so for now the war changes nothing for you.`
+      : `Declare war on ${p.name}?\n\n${p.name}${p.tribeName ? ` and the other computer players of its tribe ${p.tribeName}` : ""} will scout and attack your villages, `
+        + `and may take them with noblemen. Peace is possible ${hours > 0 ? `only after ${hours} ${hours === 1 ? "hour" : "hours"}` : "at any time"}.`;
+    if (window.confirm(text)) act(api.declareWar);
+  };
+  const makePeace = (e) => {
+    e.preventDefault();
+    if (window.confirm(`Make peace with ${p.name}?`)) act(api.makePeace);
+  };
   const paragraphs = (p.description || "").split(/\n/);
   return (
     <>
@@ -52,7 +86,7 @@ export function ProfileScreen({ name, go }) {
                     <td>
                       {p.tribeId ? (
                         <>
-                          <a href="#" onClick={(e) => go(e, "info_ally:" + p.tribeId)}>{p.tribeName}</a>
+                          <a href={hashOf("info_ally:" + p.tribeId)} onClick={(e) => go(e, "info_ally:" + p.tribeId)}>{p.tribeName}</a>
                           {p.tribeTitle ? ` (${p.tribeTitle})` : ""}
                         </>
                       ) : "—"}
@@ -63,6 +97,15 @@ export function ProfileScreen({ name, go }) {
                   <tr><td>Player since:</td><td>{fmtDay(p.memberSince)}</td></tr>
                   {p.birthday && <tr><td>Birthday:</td><td>{fmtDay(p.birthday)}</td></tr>}
                   {p.location && <tr><td>Location:</td><td>{p.location}</td></tr>}
+                  {war && (
+                    <tr>
+                      <td>War:</td>
+                      <td>
+                        <span className="warn">At war</span> since {fmtOnTime(war.startedAt, false)} ({warOrigin(war, go)})
+                        {war.pending && <div className="inactive">Cancelling your attack in time calls this war off.</div>}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
               <br />
@@ -75,7 +118,7 @@ export function ProfileScreen({ name, go }) {
                   </tr>
                   {(p.villages ?? []).map((v) => (
                     <tr key={v.id}>
-                      <td>{v.name}</td>
+                      <td><a href={hashOf("info_village:" + v.id)} onClick={(e) => go(e, "info_village:" + v.id)}>{v.name}</a></td>
                       <td>{`${v.x}|${v.y} ${continentOf(v)}`}</td>
                       <td>{fmt(v.points)}</td>
                     </tr>
@@ -83,20 +126,56 @@ export function ProfileScreen({ name, go }) {
                 </tbody>
               </table>
               <p>
-                <a href="#" onClick={(e) => go(e, p.own ? "info_player:stats_own" : "info_player:s_" + p.name)}>» Statistics</a>
+                <a href={hashOf(p.own ? "info_player:stats_own" : "info_player:s_" + p.name)} onClick={(e) => go(e, p.own ? "info_player:stats_own" : "info_player:s_" + p.name)}>» Statistics</a>
                 {!p.own && (
                   <>
                     <br />
-                    <a href="#" onClick={(e) => go(e, "mail:new_" + p.name)}>» Send message</a>
+                    <a href={hashOf("mail:new_" + p.name)} onClick={(e) => go(e, "mail:new_" + p.name)}>» Send message</a>
                   </>
                 )}
                 {p.own && (
                   <>
                     <br />
-                    <a href="#" onClick={(e) => go(e, "settings:profile")}>» Edit profile</a>
+                    <a href={hashOf("settings:profile")} onClick={(e) => go(e, "settings:profile")}>» Edit profile</a>
+                  </>
+                )}
+                {p.canDeclareWar && (
+                  <>
+                    <br />
+                    <a href="#" onClick={declareWar}>» Declare war</a>
+                  </>
+                )}
+                {war && !war.viaTribe && (
+                  <>
+                    <br />
+                    {peaceOpen(war)
+                      ? <a href="#" onClick={makePeace}>» Make peace</a>
+                      : <span className="inactive">» Make peace (possible from {fmtOnTime(war.peaceFrom, false)})</span>}
                   </>
                 )}
               </p>
+              {actionError && <div className="error_box">{actionError}</div>}
+              {p.own && (p.wars ?? []).length > 0 && (
+                <table className="vis" width="100%">
+                  <tbody>
+                    <tr>
+                      <th>Wars</th>
+                      <th>Since</th>
+                      <th>Peace</th>
+                    </tr>
+                    {p.wars.map((w) => (
+                      <tr key={w.opponent}>
+                        <td>
+                          <a href={hashOf(profileTarget(w.opponent))} onClick={(e) => go(e, profileTarget(w.opponent))}>{w.opponent}</a>
+                          {w.tribeName ? ` (${w.tribeName})` : ""}
+                        </td>
+                        <td>{fmtOnTime(w.startedAt, false)}</td>
+                        <td>{peaceOpen(w) ? "possible" : <span className="inactive">from {fmtOnTime(w.peaceFrom, false)}</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </td>
             <td valign="top">
               <table className="vis" width="100%">
@@ -131,7 +210,7 @@ export function ProfileScreen({ name, go }) {
                   </tr>
                   {p.own && (
                     <tr>
-                      <td><a href="#" onClick={(e) => go(e, "info_player:awards")}>» All achievements</a></td>
+                      <td><a href={hashOf("info_player:awards")} onClick={(e) => go(e, "info_player:awards")}>» All achievements</a></td>
                     </tr>
                   )}
                 </tbody>

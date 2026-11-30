@@ -1,5 +1,6 @@
 import { setMapSize } from "./lib/map";
 import { useEffect, useState, useCallback, useRef } from "react";
+import { hashOf, newTabClick } from "./lib/nav";
 import { api, getStoredWorld, setWorldId, getToken, setToken, getVillageId, setVillageId } from "./api";
 import { fmtClock, fmtDate, villagePoints, setPlayerName, PLAYER_NAME } from "./lib/data";
 import { lsGet, lsSet } from "./lib/overview";
@@ -168,9 +169,13 @@ export default function App() {
     if (worldId == null) return;
     try {
       const t0 = performance.now();
+      const asked = getVillageId();
       const v = await api.getVillage();
+      // switched to another village while this was on its way: drop the old village's answer (the switch's own refresh
+      // runs right after this one) instead of switching back to it
+      if (getVillageId() !== asked) return;
       // the backend falls back to the first village when the remembered one is not (or no longer) the player's own
-      if (v.id !== getVillageId()) setVillageId(v.id);
+      if (v.id !== asked) setVillageId(v.id);
       setVillage(v);
       setFetchedAt(Date.now());
       setGenTime(Math.max(0.1, Math.round((performance.now() - t0) * 10) / 10));
@@ -276,7 +281,10 @@ export default function App() {
 
   // the arrows next to the village name (and the a/d hotkeys): previous / next of the player's own villages
   const switchVillage = wrap(async (dir) => {
-    const mine = villageGroups.inGroup(village?.myVillages ?? []);
+    const all = village?.myVillages ?? [];
+    const grouped = villageGroups.inGroup(all);
+    // a group without the current village (e.g. still empty) would leave the arrows dead: cycle all villages then
+    const mine = grouped.some((v) => v.id === village?.id) ? grouped : all;
     if (mine.length < 2) return;
     const at = Math.max(0, mine.findIndex((v) => v.id === village.id));
     const next = mine[(at + dir + mine.length) % mine.length];
@@ -293,6 +301,11 @@ export default function App() {
     await api.cancelBuild(q.id);
     showInfo("Construction order cancelled.");
   });
+  const handleDemolish = wrap(async (type) => {
+    await api.demolish(type);
+    showInfo("Demolition order queued.");
+  });
+  const handleMoveBuild = wrap((q, position) => api.moveBuild(q.id, position));
   const handleFinishBuild = wrap(async (q) => {
     await api.finishBuild(q.id);
     showInfo("Construction completed.");
@@ -303,6 +316,7 @@ export default function App() {
     await api.cancelTrain(e.id);
     showInfo(e.decommission ? "Decommissioning order cancelled." : "Recruitment order cancelled.");
   });
+  const handleMoveTrain = wrap((e, position) => api.moveTrain(e.id, position));
   const handleRenamePaladin = wrap((name) => api.renamePaladin(name));
   const handleResearch = wrap(async (type) => {
     await api.research(type);
@@ -317,11 +331,16 @@ export default function App() {
     showInfo(count === 1 ? "Gold coin minted." : `${count} gold coins minted.`);
   });
   const handleRename = wrap((name) => api.renameVillage(name));
-  const handleAttack = wrap((targetId, units) => api.attack(targetId, units));
-  const handleSupport = wrap((targetId, units) => api.support(targetId, units));
+  const handleAttack = wrap((targetId, units, catapultTarget, label) => api.attack(targetId, units, catapultTarget, label));
+  const handleSupport = wrap((targetId, units, label) => api.support(targetId, units, label));
+  const handleRenameCommand = wrap((movementId, incoming, label) => api.renameCommand(movementId, incoming, label));
   const handleWithdraw = wrap(async (armyId, units) => {
     await api.withdrawSupport(armyId, units);
     showInfo("The troops are on their way home.");
+  });
+  const handleCancelCommand = wrap(async (movementId) => {
+    await api.cancelCommand(movementId);
+    showInfo("The command was cancelled. The troops are on their way home.");
   });
   const handleSendBack = wrap(async (armyId) => {
     await api.sendBackSupport(armyId);
@@ -353,10 +372,18 @@ export default function App() {
   }, []);
 
   const go = (e, target) => {
+    if (newTabClick(e)) return; // the browser opens the link's href in a new tab
     if (e) e.preventDefault();
-    window.history.replaceState(null, "", "#" + encodeURIComponent(target).replace(/%3A/g, ":"));
+    const hash = hashOf(target);
+    // each new screen is a browser history entry, so Back/Forward walk through the screens
+    if (window.location.hash !== hash) window.history.pushState(null, "", hash);
     setScreen(target);
   };
+  useEffect(() => {
+    const onPop = () => setScreen(decodeURIComponent(window.location.hash.slice(1)) || "overview");
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // HotKeys.js: "v" opens the village overview, "m" the map (ignored while typing)
   useEffect(() => {
@@ -411,7 +438,7 @@ export default function App() {
   const [screenName, mode] = screen.split(":");
   let content;
   if (screenName === "map") content = <MapScreen village={village} villages={villages} go={go} focusAt={mode} onAttack={handleAttack} />;
-  else if (screenName === "report") content = <ReportsScreen reports={reports} mode={mode ?? "all"} go={go} />;
+  else if (screenName === "report") content = <ReportsScreen reports={reports} mode={mode ?? "all"} go={go} onReportsChanged={refreshReports} onSelectVillage={selectVillage} currentVillageId={village.id} />;
   else if (screenName === "overview_villages")
     content = <OverviewVillagesScreen village={village} mode={mode ?? "combined"} go={go} onRename={handleRename} onSelectVillage={selectVillage} groups={villageGroups} />;
   else if (screenName === "ranking")
@@ -426,18 +453,18 @@ export default function App() {
   else if (screenName === "settings") content = <SettingsScreen mode={mode} go={go} />;
   else if (screenName === "ally") content = <AllyScreen village={village} mode={mode} go={go} />;
   else if (screenName === "info_village" && mode) content = <InfoVillageScreen id={mode} village={village} villages={villages} go={go} />;
-  else if (screenName === "info_command" && mode) content = <InfoCommandScreen id={mode} village={village} villages={villages} go={go} />;
+  else if (screenName === "info_command" && mode) content = <InfoCommandScreen id={mode} village={village} villages={villages} go={go} onCancel={handleCancelCommand} />;
   else if (screenName === "info_ally") content = <InfoAllyScreen id={mode} go={go} />;
-  else if (screenName === "train") content = <TrainScreen village={village} onTrain={handleTrain} onDecommission={handleDecommission} onCancelTrain={handleCancelTrain} busy={busy} go={go} />;
+  else if (screenName === "train") content = <TrainScreen village={village} onTrain={handleTrain} onDecommission={handleDecommission} onCancelTrain={handleCancelTrain} onMoveTrain={handleMoveTrain} busy={busy} go={go} />;
   else if (screenName === "market") content = <MarketScreen village={village} villages={villages} go={go} />;
   else if (screenName === "place")
-    content = <PlaceScreen village={village} villages={villages} reports={reports} onAttack={handleAttack} onSupport={handleSupport} onWithdraw={handleWithdraw} onSendBack={handleSendBack} busy={busy} go={go} />;
+    content = <PlaceScreen village={village} villages={villages} reports={reports} onAttack={handleAttack} onSupport={handleSupport} onWithdraw={handleWithdraw} onSendBack={handleSendBack} onCancelCommand={handleCancelCommand} onRenameCommand={handleRenameCommand} busy={busy} go={go} />;
   else if (screenName === "building")
-    content = <BuildingScreen village={village} type={mode} onBuild={handleBuild} onCancelBuild={handleCancelBuild} onFinishBuild={handleFinishBuild} onRename={handleRename} onTrain={handleTrain} onCancelTrain={handleCancelTrain} onRenamePaladin={handleRenamePaladin} onMintCoin={handleMintCoin} onResearch={handleResearch} onCancelResearch={handleCancelResearch} busy={busy} go={go} />;
+    content = <BuildingScreen village={village} type={mode} onBuild={handleBuild} onCancelBuild={handleCancelBuild} onDemolish={handleDemolish} onMoveBuild={handleMoveBuild} onFinishBuild={handleFinishBuild} onRename={handleRename} onTrain={handleTrain} onCancelTrain={handleCancelTrain} onMoveTrain={handleMoveTrain} onRenamePaladin={handleRenamePaladin} onMintCoin={handleMintCoin} onResearch={handleResearch} onCancelResearch={handleCancelResearch} busy={busy} go={go} />;
   else if (TRAIN_BUILDING_IDS.includes(screenName))
-    content = <TrainBuildingScreen village={village} id={screenName} onTrain={handleTrain} onDecommission={handleDecommission} onCancelTrain={handleCancelTrain} busy={busy} go={go} />;
+    content = <TrainBuildingScreen village={village} id={screenName} onTrain={handleTrain} onDecommission={handleDecommission} onCancelTrain={handleCancelTrain} onMoveTrain={handleMoveTrain} busy={busy} go={go} />;
   else if (REAL_BUILDING_SCREENS.has(screenName))
-    content = <BuildingScreen village={village} type={screenName} onBuild={handleBuild} onCancelBuild={handleCancelBuild} onFinishBuild={handleFinishBuild} onRename={handleRename} onTrain={handleTrain} onCancelTrain={handleCancelTrain} onRenamePaladin={handleRenamePaladin} onMintCoin={handleMintCoin} onResearch={handleResearch} onCancelResearch={handleCancelResearch} busy={busy} go={go} />;
+    content = <BuildingScreen village={village} type={screenName} onBuild={handleBuild} onCancelBuild={handleCancelBuild} onDemolish={handleDemolish} onMoveBuild={handleMoveBuild} onFinishBuild={handleFinishBuild} onRename={handleRename} onTrain={handleTrain} onCancelTrain={handleCancelTrain} onMoveTrain={handleMoveTrain} onRenamePaladin={handleRenamePaladin} onMintCoin={handleMintCoin} onResearch={handleResearch} onCancelResearch={handleCancelResearch} busy={busy} go={go} />;
   else if (screenName === "overview")
     content = (
       <OverviewScreen
@@ -447,7 +474,9 @@ export default function App() {
         onBuild={handleBuild}
         busy={busy}
         fetchedAt={fetchedAt}
-        onCancelBuild={handleCancelBuild} onFinishBuild={handleFinishBuild} onRename={handleRename} onTrain={handleTrain} onCancelTrain={handleCancelTrain} onRenamePaladin={handleRenamePaladin} onMintCoin={handleMintCoin} onResearch={handleResearch} onCancelResearch={handleCancelResearch}
+        onRenameCommand={handleRenameCommand}
+        groups={villageGroups}
+        onCancelBuild={handleCancelBuild} onDemolish={handleDemolish} onMoveBuild={handleMoveBuild} onFinishBuild={handleFinishBuild} onRename={handleRename} onTrain={handleTrain} onCancelTrain={handleCancelTrain} onMoveTrain={handleMoveTrain} onRenamePaladin={handleRenamePaladin} onMintCoin={handleMintCoin} onResearch={handleResearch} onCancelResearch={handleCancelResearch}
       />
     );
   else content = <MissingScreen name={CLASS_NAMES[screenName] ?? screenName} />;
@@ -563,13 +592,13 @@ export default function App() {
           <div id="footer_left">
             <a href="#" onClick={(e) => e.preventDefault()}>tribalwars - nilz clone</a>
             {"\u00a0-\u00a0"}
-            <a href="#" onClick={(e) => go(e, "settings:ticket")}>Support</a>
+            <a href={hashOf("settings:ticket")} onClick={(e) => go(e, "settings:ticket")}>Support</a>
             {"\u00a0-\u00a0"}
-            <a href="#" onClick={(e) => go(e, "buddies")}>Friends</a>
+            <a href={hashOf("buddies")} onClick={(e) => go(e, "buddies")}>Friends</a>
             {account?.admin && (
               <>
                 {"\u00a0-\u00a0"}
-                <a href="#" onClick={(e) => go(e, "admin")}>Admin</a>
+                <a href={hashOf("admin")} onClick={(e) => go(e, "admin")}>Admin</a>
               </>
             )}
             {"\u00a0-\u00a0"}

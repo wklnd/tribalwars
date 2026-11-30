@@ -6,6 +6,7 @@ import se.oscarwiklund.twlan2.backend.service.npc.NpcDifficulty;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcIntelService;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcLogService;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcOverrunCooldown;
+import se.oscarwiklund.twlan2.backend.repo.BuildQueueItemRepository;
 import se.oscarwiklund.twlan2.backend.repo.BuildingRepository;
 import se.oscarwiklund.twlan2.backend.repo.CombatReportRepository;
 import se.oscarwiklund.twlan2.backend.repo.MovementRepository;
@@ -39,13 +40,17 @@ public class CombatService {
     private final NpcLogService npcLog;
     private final NpcIntelService npcIntel;
     private final NpcOverrunCooldown overrun;
+    private final BuildQueueItemRepository buildQueue;
+    private final PlayerWarService playerWars;
 
     public CombatService(LiveUpdates live, UnitStockRepository unitStockRepository, CombatReportRepository combatReportRepository,
                           VillageService villageService, AchievementService achievements, ConquestService conquests,
                           BuildingRepository buildingRepository, VillageRepository villageRepository,
                           MovementRepository movementRepository, SupportService support, WarService wars, NpcLogService npcLog,
-                          NpcIntelService npcIntel, NpcOverrunCooldown overrun) {
+                          NpcIntelService npcIntel, NpcOverrunCooldown overrun, BuildQueueItemRepository buildQueue, PlayerWarService playerWars) {
         this.live = live;
+        this.playerWars = playerWars;
+        this.buildQueue = buildQueue;
         this.npcIntel = npcIntel;
         this.npcLog = npcLog;
         this.overrun = overrun;
@@ -92,6 +97,11 @@ public class CombatService {
         // which villages fought (the names alone are ambiguous: every barbarian village is an "Abandoned Camp")
         detail.put("att_village", attack.getOriginVillage().getId().intValue());
         detail.put("def_village", defenderVillage.getId().intValue());
+        // and where they were then (villages can move later, e.g. admin "compact world", or be deleted)
+        detail.put("att_x", attack.getOriginVillage().getX());
+        detail.put("att_y", attack.getOriginVillage().getY());
+        detail.put("def_x", defenderVillage.getX());
+        detail.put("def_y", defenderVillage.getY());
 
         boolean scoutsOnly = attackerUnits.keySet().stream().allMatch(t -> t == UnitType.SCOUT);
         int wallBefore = villageService.levelOf(defenderVillage, BuildingType.WALL);
@@ -119,15 +129,22 @@ public class CombatService {
                 morale = BattleCalculator.morale(pointsOf(attackerOwner, world), pointsOf(previousOwner, world));
             }
             double luck = (ThreadLocalRandom.current().nextDouble() * 2 - 1) * BattleCalculator.MAX_LUCK;
-            // night bonus: the defenders fight harder while the world's clock is inside its night hours
-            double night = WorldSettings.isNight(world, java.time.LocalTime.now()) ? WorldSettings.number(world, "nightBonus") : 1;
-            BattleCalculator.Battle battle = BattleCalculator.fight(attackerUnits, defenderUnits, wallBefore, morale, luck,
+            // night bonus: the defenders fight harder when the attack arrives inside the world's night hours (its arrival
+            // time, not the tick's: the NPCs plan with it, and a late tick must not change the battle)
+            double night = WorldSettings.nightFactor(world, attack.getArrivesAt());
+            // rams lower the wall the battle is fought at, and that damage stays whether the attack wins or not
+            if (WorldSettings.bool(world, "destroyBuildings")) {
+                wallAfter = BattleCalculator.wallInBattle(attackerUnits.getOrDefault(UnitType.RAM, 0), wallBefore);
+            }
+            BattleCalculator.Battle battle = BattleCalculator.fight(attackerUnits, defenderUnits, wallAfter, morale, luck,
                     night, WorldSettings.number(world, "basicDefense"));
             outcome = battle.attackerWins() ? BattleOutcome.ATTACKER_WIN : BattleOutcome.DEFENDER_WIN;
             attackerLosses = battle.attackerLosses();
             defenderLosses = battle.defenderLosses();
             detail.put("luck", (int) Math.round(luck * 100));
             detail.put("morale", (int) Math.round(morale * 100));
+            // the defence factor the night gave (100 by day), so the report can say why the defence was that strong
+            detail.put("night", (int) Math.round(Math.max(1, night) * 100));
         }
 
         for (Map.Entry<UnitType, Integer> e : attackerUnits.entrySet()) {
@@ -140,7 +157,7 @@ public class CombatService {
         // the garrison and every guest army lose their share of the defence's losses
         Map<Long, Long> supporterLosses = support.applyDefenderLosses(defenderVillage, defenderLosses);
         long attackerLossesSum = attackerLosses.values().stream().mapToLong(Integer::longValue).sum();
-        if (previousOwner != null) achievements.onDefend(previousOwner, world, attackerLossesSum);
+        if (previousOwner != null) achievements.onDefend(previousOwner, attackerOwner, world, attackerLossesSum);
         for (Account supporter : supporters.values()) {
             achievements.onSupport(supporter, world, attackerLossesSum);
             achievements.count(supporter, world, "support_battles", 1);
@@ -165,19 +182,18 @@ public class CombatService {
         if (outcome == BattleOutcome.ATTACKER_WIN && !scoutsOnly && WorldSettings.bool(world, "destroyBuildings")) {
             int rams = survivors.getOrDefault(UnitType.RAM, 0);
             if (rams > 0 && wallBefore > 0) {
-                int lost = BattleCalculator.levelsDestroyed(rams, wallBefore);
-                if (lost > 0) {
-                    wallAfter = wallBefore - lost;
-                    damage(defenderVillage, BuildingType.WALL, wallAfter);
-                    destroyed.merge(BuildingType.WALL, lost, Integer::sum);
-                    achievements.count(attackerOwner, world, "wall_levels_destroyed", lost);
-                }
+                wallAfter = Math.min(wallAfter, wallBefore - BattleCalculator.levelsDestroyed(rams, wallBefore));
             }
             int catapults = survivors.getOrDefault(UnitType.CATAPULT, 0);
-            if (catapults > 0) {
+            BuildingType aim = attack.getCatapultTarget();
+            if (catapults > 0 && aim == BuildingType.WALL) {
+                // aimed at the wall: they knock levels off what the rams left standing
+                wallAfter -= BattleCalculator.levelsDestroyed(catapults, wallAfter);
+            } else if (catapults > 0) {
                 List<Building> candidates = new ArrayList<>();
                 for (Building b : buildingRepository.findByVillage(defenderVillage)) {
-                    if (b.getLevel() > 0 && b.getType() != BuildingType.WALL) candidates.add(b);
+                    // aimed: only that building (none if it isn't built: the shot misses); else any but the wall
+                    if (b.getLevel() > 0 && (aim != null ? b.getType() == aim : b.getType() != BuildingType.WALL)) candidates.add(b);
                 }
                 if (!candidates.isEmpty()) {
                     Building target = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
@@ -190,12 +206,19 @@ public class CombatService {
                 }
             }
         }
+        if (wallAfter < wallBefore) {
+            int lost = wallBefore - wallAfter;
+            damage(defenderVillage, BuildingType.WALL, wallAfter);
+            destroyed.merge(BuildingType.WALL, lost, Integer::sum);
+            achievements.count(attackerOwner, world, "wall_levels_destroyed", lost);
+        }
         detail.put("wall_before", wallBefore);
         detail.put("wall_after", wallAfter);
         destroyed.forEach((t, n) -> detail.put("dmg:" + t.name(), n));
 
         // noblemen: however many survive a won battle, the group acts as ONE nobleman: a single loyalty drop. Lowering the
-        // loyalty does not use a nobleman up: they die only in the battle itself (the normal losses) and otherwise come home
+        // loyalty does not use a nobleman up: they die in the battle itself (the normal losses) and otherwise come home -
+        // except one that conquers the village, which stays there (used up, see below)
         Integer loyaltyFrom = null;
         Integer loyaltyTo = null;
         boolean conquered = false;
@@ -299,6 +322,9 @@ public class CombatService {
             }
             conquests.conquer(defenderVillage, attackerOwner);
             achievements.onConquest(attackerOwner, defenderVillage.getWorld());
+            // the nobleman that took the village stays in it for good: used up, so it neither walks home
+            // nor counts as an existing nobleman next to the conquest (NobleService.info)
+            survivors.computeIfPresent(UnitType.SNOB, (t, n) -> n > 1 ? n - 1 : null);
         }
 
         if (attackerOwner != null && attackerOwner.isNpc()) {
@@ -313,14 +339,19 @@ public class CombatService {
             // what the NPC learned: scouts report the garrison, a battle shows how the raid went
             if (scoutsOnly) {
                 int spyLevel = detail.getOrDefault("spy_level", 0);
+                int scoutsSent = attackerUnits.getOrDefault(UnitType.SCOUT, 0);
                 if (spyLevel > 0) {
                     npcIntel.spy(world, attackerOwner, defenderVillage, spyLevel, defenderUnits, spyLevel >= 2 ? detail.getOrDefault("spy_building:WALL", 0) : null,
-                            detail.getOrDefault("spy_wood", 0), detail.getOrDefault("spy_clay", 0), detail.getOrDefault("spy_iron", 0));
+                            detail.getOrDefault("spy_wood", 0), detail.getOrDefault("spy_clay", 0), detail.getOrDefault("spy_iron", 0), scoutsSent);
+                } else {
+                    npcIntel.scoutsLost(world, attackerOwner, defenderVillage, scoutsSent);
                 }
             } else {
                 npcIntel.battle(world, attackerOwner, defenderVillage, outcome == BattleOutcome.ATTACKER_WIN, wallAfter, (int) Math.round(lootWood + lootClay + lootIron));
             }
         }
+        // a war a player started by attacking this NPC is final once an attack lands
+        if (previousOwner != null && previousOwner.isNpc()) playerWars.onAttackLanded(world, attackerOwner, previousOwner);
         // an NPC remembers who attacked it
         if (!scoutsOnly && previousOwner != null && previousOwner.isNpc() && attackerOwner != null && !previousOwner.getId().equals(attackerOwner.getId())) {
             npcIntel.hit(world, previousOwner, attackerOwner, conquered ? 3 : outcome == BattleOutcome.ATTACKER_WIN ? 1.5 : 0.7);
@@ -341,6 +372,14 @@ public class CombatService {
         return new Result(report, survivors, lootWood, lootClay, lootIron);
     }
 
+    // new EnumMap<>(map) refuses an empty map that isn't an EnumMap - and once the attacker's report is saved, its
+    // maps are Hibernate's own; an empty one (no losses on a side) made every tick fail on that attack
+    private static Map<UnitType, Integer> copyOf(Map<UnitType, Integer> units) {
+        Map<UnitType, Integer> copy = new EnumMap<>(UnitType.class);
+        copy.putAll(units);
+        return copy;
+    }
+
     // For the host of the village, or a tribe-mate who had troops there.
     private CombatReport defenderCopy(CombatReport report, Account account) {
         CombatReport mine = new CombatReport();
@@ -352,8 +391,8 @@ public class CombatService {
         mine.setAttackerPlayer(report.getAttackerPlayer());
         mine.setDefenderPlayer(report.getDefenderPlayer());
         mine.setOutcome(report.getOutcome());
-        mine.setAttackerLosses(new EnumMap<>(report.getAttackerLosses()));
-        mine.setDefenderLosses(new EnumMap<>(report.getDefenderLosses()));
+        mine.setAttackerLosses(copyOf(report.getAttackerLosses()));
+        mine.setDefenderLosses(copyOf(report.getDefenderLosses()));
         mine.setLootWood(report.getLootWood());
         mine.setLootClay(report.getLootClay());
         mine.setLootIron(report.getLootIron());
@@ -370,6 +409,18 @@ public class CombatService {
         buildingRepository.findByVillageAndType(village, type).ifPresent(b -> {
             b.setLevel(Math.max(0, newLevel));
             buildingRepository.save(b);
+            // queued upgrades of it build on from the damaged level (each order is one level), instead of
+            // restoring the level they were ordered at when they complete; queued demolitions go on down from it, and
+            // the ones the battle already did stay at the damaged level (they complete without a change; deleting one
+            // that is running would leave the queue without a running order)
+            int next = b.getLevel();
+            for (BuildQueueItem q : buildQueue.findByVillageOrderByPositionAsc(village)) {
+                if (q.getType() != type) continue;
+                if (!q.isDemolish()) next++;
+                else if (next - 1 >= BuildService.minLevel(type)) next--;
+                q.setTargetLevel(next);
+                buildQueue.save(q);
+            }
         });
     }
 
@@ -394,6 +445,8 @@ public class CombatService {
                 boolean back = m.getTargetVillage().getId().equals(village.getId()) && m.getType() == MovementType.RETURN;
                 if (out || back) m.getUnits().forEach((t, n) -> away.merge(t, n, Integer::sum));
             }
+            // and its support stationed in other villages
+            for (StationedTroops st : support.stationedFrom(village)) st.getUnits().forEach((t, n) -> { if (n != null && n > 0) away.merge(t, n, Integer::sum); });
             away.forEach((t, n) -> detail.put("spy_away:" + t.name(), n));
         }
     }

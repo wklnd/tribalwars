@@ -1,7 +1,7 @@
 // screen=report — mirrors templates/twlan/controllers/game/report/{index,overview,view_attack}.php.
-// The original ignores `mode` (every tab renders the "all" list with the first tab highlighted),
-// so we do the same. Single reports: hash "report:all:<id>"  (original: mode=all&view=<id>).
-import { useEffect, useMemo, useState } from "react";
+// The tabs attacks, Defenses, support, trade and other filter the list; the rest still show all reports.
+// Single reports: hash "report:all:<id>"  (original: mode=all&view=<id>).
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { PLAYER_NAME } from "../lib/data";
 import { buildingTypeName } from "../lib/buildings";
@@ -15,6 +15,12 @@ import {
   villageDisplayName,
 } from "../lib/military";
 import { useUnitPopup } from "./military/UnitPopup";
+import { isBattle, reportLoot, scoutsOnly } from "../lib/farm";
+import { setSimPreset, simForm } from "../lib/simPreset";
+import { setCommandPreset } from "../lib/commandPreset";
+import { reportBBCode } from "../lib/reportExport";
+import { VillageContext } from "./VillageContext";
+import { hashOf, newTabClick } from "../lib/nav";
 
 export const REPORT_MODES = [
   ["all", "all"],
@@ -29,9 +35,12 @@ export const REPORT_MODES = [
   ["groups", "Ordner"],
 ];
 
-/* Reports can't be deleted server-side (no backend endpoint); the delete/read state is kept per browser. */
+/* Deleting goes to the server (/api/reports/delete). Before that existed, deleted reports were only hidden in the
+   browser (LS_DELETED, not per world): those still hide, and are deleted on the server once their world's list shows
+   them. Which reports were read stays per browser. */
 const LS_DELETED = "twlan2.reports.deleted";
 const LS_READ = "twlan2.reports.read";
+const LS_HIDDEN_DOTS = "twlan2.reports.hiddenDots"; // dot colours unticked in the list's "Show:" filter
 const loadSet = (key) => {
   try {
     return new Set(JSON.parse(window.localStorage.getItem(key) || "[]"));
@@ -50,8 +59,46 @@ const saveSet = (key, set) => {
 // the player who attacked (reports written before players were named are the viewer's own attacks)
 const attackerName = (r) => r.attackerPlayer ?? PLAYER_NAME;
 
-// green: nothing lost, yellow: won with losses, red: lost - from the viewer's side (a defender report is the mirror image)
+// tabs that filter the list (the others show every report)
+const FILTERING_MODES = ["attack", "defense", "support", "trade", "other"];
+function inMode(r, mode) {
+  switch (mode) {
+    case "attack": return isBattle(r) && !r.defenderView;
+    case "defense": return isBattle(r) && !!r.defenderView;
+    case "support": return r.kind === "SUPPORT";
+    case "trade": return r.kind === "TRADE";
+    case "other": return false; // nothing writes other reports (yet)
+    default: return true;
+  }
+}
+
+// "conquers" for the battle that took the village, as in the original (#121)
+function battleVerb(r) {
+  return r.conquered ? "conquers" : "attacks";
+}
+
+// support and trade reports: the "from" village is the attacker side, the "to" village the defender side
+function reportSubject(r, fromName, toName) {
+  switch (r.event) {
+    case "SUPPORT_ARRIVED": return `${attackerName(r)} (${fromName}) supports ${toName}`;
+    case "SUPPORT_SENT_BACK": return `${toName} sent the support from ${fromName} back`;
+    case "SUPPORT_WITHDRAWN": return `${attackerName(r)} (${fromName}) withdrew the support from ${toName}`;
+    case "TRADE_DELIVERED": return `${fromName} delivers resources to ${toName}`;
+    default: return isBattle(r) ? `${attackerName(r)} (${fromName}) ${battleVerb(r)} ${toName}` : `${fromName} - ${toName}`;
+  }
+}
+
+function reportIcon(r) {
+  if (r.event === "SUPPORT_ARRIVED") return "/graphic/command/support.png";
+  if (r.kind === "SUPPORT") return "/graphic/command/back.png";
+  if (r.kind === "TRADE") return "/graphic/buildings/market.png";
+  return "/graphic/command/attack.png";
+}
+
+// green: nothing lost, yellow: won with losses, red: lost - from the viewer's side (a defender report is the mirror image);
+// blue: support and trade, nothing to win or lose
 function dotColor(r) {
+  if (!isBattle(r)) return "blue";
   const viewerWon = r.defenderView ? r.outcome !== "ATTACKER_WIN" : r.outcome === "ATTACKER_WIN";
   if (!viewerWon) return "red";
   const lost = Object.values((r.defenderView ? r.defenderLosses : r.attackerLosses) ?? {}).reduce((a, b) => a + b, 0);
@@ -70,6 +117,19 @@ function useVillages() {
   return villages;
 }
 
+// One side of a report, by the village id the backend stored - never by name: every barbarian village is an
+// "Abandoned Camp". Coordinates are the ones at the time of the battle; older reports fall back to the live village.
+function reportVillage(r, side, villages) {
+  const att = side === "attacker";
+  const id = att ? r.attackerVillageId : r.defenderVillageId;
+  const name = att ? r.attackerVillageName : r.defenderVillageName;
+  const x = att ? r.attackerX : r.defenderX;
+  const y = att ? r.attackerY : r.defenderY;
+  const live = id != null ? villages.find((v) => v.id === id) : undefined;
+  const at = x != null && y != null ? { x, y } : live;
+  return { id: live?.id ?? id, live, label: at ? villageDisplayName({ name, x: at.x, y: at.y }) : name };
+}
+
 const toIdMap = (byType) => {
   const out = {};
   for (const u of UNIT_LIST) out[u.id] = 0;
@@ -78,10 +138,46 @@ const toIdMap = (byType) => {
 };
 
 /* ---------------- list (overview.php) ---------------- */
-function ReportList({ reports, villages, go, readIds, onDelete }) {
+const DOTS = [
+  ["green", "no losses"],
+  ["yellow", "won with losses"],
+  ["red", "lost"],
+  ["blue", "support, trade"],
+];
+
+// "Show:" row above the list: one checkbox per report dot colour
+function DotFilter({ hidden, onToggle }) {
+  return (
+    <table className="vis" style={{ marginBottom: 4 }}>
+      <tbody>
+        <tr>
+          <td>Show:</td>
+          {DOTS.map(([color, label]) => (
+            <td key={color} className="nowrap">
+              <label>
+                <input type="checkbox" checked={!hidden.has(color)} onChange={() => onToggle(color)} />
+                <img src={`/graphic/dots/${color}.png`} alt="" /> {label}
+              </label>
+            </td>
+          ))}
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function ReportList({ reports: all, mode, villages, go, readIds, onDelete }) {
+  const [hidden, setHidden] = useState(() => loadSet(LS_HIDDEN_DOTS));
+  const toggleDot = (color) => {
+    const next = new Set(hidden);
+    if (next.has(color)) next.delete(color);
+    else next.add(color);
+    setHidden(next);
+    saveSet(LS_HIDDEN_DOTS, next);
+  };
+  const reports = all.filter((r) => !hidden.has(dotColor(r)));
   const [sel, setSel] = useState({});
   const [pageSize, setPageSize] = useState("12");
-  const byName = (n) => villages.find((v) => v.name === n);
   const allSelected = reports.length > 0 && reports.every((r) => sel[r.id]);
   return (
     <>
@@ -103,6 +199,7 @@ function ReportList({ reports, villages, go, readIds, onDelete }) {
         </tbody>
       </table>
 
+      <DotFilter hidden={hidden} onToggle={toggleDot} />
       <form
         method="post"
         onSubmit={(e) => {
@@ -119,8 +216,8 @@ function ReportList({ reports, villages, go, readIds, onDelete }) {
               <th>Received</th>
             </tr>
             {reports.map((r) => {
-              const to = byName(r.defenderVillageName);
-              const toName = to ? villageDisplayName(to) : r.defenderVillageName;
+              const fromName = reportVillage(r, "attacker", villages).label;
+              const toName = reportVillage(r, "defender", villages).label;
               return (
                 <tr key={r.id}>
                   <td>
@@ -133,14 +230,14 @@ function ReportList({ reports, villages, go, readIds, onDelete }) {
                   </td>
                   <td style={{ overflow: "hidden" }}>
                     <div className="nowrap float_right" style={{ marginTop: 2 }}>
-                      <img src="/graphic/command/attack.png" className="" />
+                      <img src={reportIcon(r)} className="" />
                     </div>
                     <img src={`/graphic/dots/${dotColor(r)}.png`} className="" />{" "}
                     <span className="quickedit" data-id={r.id}>
                       <span className="quickedit-content">
-                        <a href="#" onClick={(e) => go(e, `report:all:${r.id}`)}>
+                        <a href={hashOf(`report:${mode}:${r.id}`)} onClick={(e) => go(e, `report:${mode}:${r.id}`)}>
                           <span className="quickedit-label">
-                            {`${attackerName(r)} (${r.attackerVillageName}) attacks ${toName}`}
+                            {reportSubject(r, fromName, toName)}
                           </span>
                         </a>
                         {!readIds.has(r.id) && "(new)"}{" "}
@@ -152,6 +249,16 @@ function ReportList({ reports, villages, go, readIds, onDelete }) {
                 </tr>
               );
             })}
+            {all.length === 0 && (
+              <tr>
+                <td colSpan="3">No reports.</td>
+              </tr>
+            )}
+            {reports.length === 0 && all.length > 0 && (
+              <tr>
+                <td colSpan="3">No reports match the filter. Tick a colour above to show its reports.</td>
+              </tr>
+            )}
             <tr>
               <th colSpan="2">
                 <input
@@ -321,11 +428,181 @@ function SpyInfo({ spy, popup }) {
   );
 }
 
-function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
-  const from = villages.find((v) => v.name === r.attackerVillageName);
-  const to = villages.find((v) => v.name === r.defenderVillageName);
-  const fromName = from ? villageDisplayName(from) : r.attackerVillageName;
-  const toName = to ? villageDisplayName(to) : r.defenderVillageName;
+// Newer / older report of the list the report was opened from (the current tab), newest first like the list
+function ReportStep({ r, reports, mode, go, dir }) {
+  const idx = reports.findIndex((x) => x.id === r.id);
+  const to = idx < 0 ? null : reports[idx + dir];
+  const newer = dir < 0;
+  const label = newer ? "Newer report" : "Older report";
+  const img = <img src={`/graphic/arrow_${newer ? "left" : "right"}.png`} style={{ verticalAlign: -2 }} alt="" />;
+  if (!to) return <span className="grey" id={newer ? "report-prev" : "report-next"}>{newer ? <>{img} {label}</> : <>{label} {img}</>}</span>;
+  return (
+    <a href={hashOf(`report:${mode}:${to.id}`)} id={newer ? "report-prev" : "report-next"} onClick={(e) => go(e, `report:${mode}:${to.id}`)}>
+      {newer ? <>{img} {label}</> : <>{label} {img}</>}
+    </a>
+  );
+}
+
+// "Delete" and newer / older report above a single report
+function ReportActions({ r, reports, mode, go, onDelete }) {
+  return (
+    <table align="center" className="vis" width="100%" style={{ marginTop: -2 }}>
+      <tbody>
+        <tr>
+          <td align="center" width="33%">
+            <ReportStep r={r} reports={reports} mode={mode} go={go} dir={-1} />
+          </td>
+          <td align="center" width="34%">
+            <a
+              href="#"
+              onClick={(e) => {
+                onDelete([r.id]);
+                go(e, "report:" + mode);
+              }}
+            >
+              Delete
+            </a>
+          </td>
+          <td align="center" width="33%">
+            <ReportStep r={r} reports={reports} mode={mode} go={go} dir={1} />
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function VillageCell({ side, go }) {
+  return (
+    <span className="village_anchor" data-id={side.id ?? ""}>
+      <a href={hashOf(side.id ? "info_village:" + side.id : "info_village")} onClick={(e) => navigateTo(e, side.id ? "info_village:" + side.id : "info_village", go)}>{side.label}</a>
+    </span>
+  );
+}
+
+function PlayerCell({ name, go }) {
+  return name ? <a href={hashOf("info_player:p_" + name)} onClick={(e) => navigateTo(e, "info_player:p_" + name, go)}>{name}</a> : "---";
+}
+
+function Resources({ wood, clay, iron }) {
+  return (
+    <>
+      {[["wood", wood], ["stone", clay], ["iron", iron]].map(([k, n]) => (
+        <span className="nowrap" key={k}>
+          <span className={`icon header ${k}`}> </span>
+          {Math.floor(n ?? 0)}{" "}
+        </span>
+      ))}
+    </>
+  );
+}
+
+// Support arriving / going home and merchants delivering: who, from where to where, and what
+function OtherReportView({ report: r, reports, mode, villages, go, popup, onDelete }) {
+  const from = reportVillage(r, "attacker", villages);
+  const to = reportVillage(r, "defender", villages);
+  const trade = r.kind === "TRADE";
+  const units = toIdMap(r.attackerUnits);
+  const back = r.tradeBack ?? {};
+  const hasBack = (back.wood ?? 0) + (back.clay ?? 0) + (back.iron ?? 0) > 0;
+  return (
+    <table className="vis" width="470">
+      <tbody>
+        <tr>
+          <td className="nopad">
+            <ReportActions r={r} reports={reports} mode={mode} go={go} onDelete={onDelete} />
+            <table className="vis" width="100%">
+              <tbody>
+                <tr>
+                  <th width="140">Subject</th>
+                  <th>
+                    <img src={`/graphic/dots/${dotColor(r)}.png`} alt="" />{" "}
+                    <img src={reportIcon(r)} alt="" /> {reportSubject(r, from.label, to.label)}
+                  </th>
+                </tr>
+                <tr>
+                  <td>Time</td>
+                  <td>{fmtOnTime(r.occurredAt)}</td>
+                </tr>
+                <tr>
+                  <td colSpan="2" valign="top" style={{ border: "solid 1px black", padding: 4 }}>
+                    <table width="100%" style={{ border: "1px solid #DED3B9" }}>
+                      <tbody>
+                        <tr>
+                          <th style={{ width: "20%" }}>{trade ? "Sender:" : "Supporter:"}</th>
+                          <th><PlayerCell name={r.attackerPlayer} go={go} /></th>
+                        </tr>
+                        <tr>
+                          <td>origin:</td>
+                          <td><VillageCell side={from} go={go} /></td>
+                        </tr>
+                        <tr>
+                          <th>{trade ? "Recipient:" : "Supported:"}</th>
+                          <th><PlayerCell name={r.defenderPlayer} go={go} /></th>
+                        </tr>
+                        <tr>
+                          <td>target:</td>
+                          <td><VillageCell side={to} go={go} /></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <br />
+                    {trade ? (
+                      <table width="100%" style={{ border: "1px solid #DED3B9" }}>
+                        <tbody>
+                          <tr>
+                            <th style={{ width: "20%" }}>Delivered:</th>
+                            <td><Resources wood={r.lootWood} clay={r.lootClay} iron={r.lootIron} /></td>
+                          </tr>
+                          {hasBack && (
+                            <tr>
+                              <th>Bringing back:</th>
+                              <td><Resources wood={back.wood} clay={back.clay} iron={back.iron} /></td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <table className="vis" style={{ borderCollapse: "collapse" }}>
+                        <tbody>
+                          <tr className="center">
+                            <td />
+                            {UNIT_LIST.map((u) => (
+                              <td width="35" key={u.id}>
+                                <a className="unit_link" href="#" onClick={(e) => popup.open(e, u.id)}>
+                                  <img src={`/graphic/unit/unit_${u.id}.png`} title={u.name} alt="" className={!units[u.id] ? "faded" : undefined} />
+                                </a>
+                              </td>
+                            ))}
+                          </tr>
+                          <tr>
+                            <td width="20%">Units:</td>
+                            {UNIT_LIST.map((u) => (
+                              <td style={{ textAlign: "center" }} className={"unit-item" + (units[u.id] === 0 ? " hidden" : "")} key={u.id}>
+                                {units[u.id]}
+                              </td>
+                            ))}
+                          </tr>
+                        </tbody>
+                      </table>
+                    )}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function ReportView({ report: r, reports, mode, villages, go, popup, onDelete, onSelectVillage, currentVillageId }) {
+  const from = reportVillage(r, "attacker", villages);
+  const toSide = reportVillage(r, "defender", villages);
+  const to = toSide.live;
+  const fromName = from.label;
+  const toName = toSide.label;
   const won = r.outcome === "ATTACKER_WIN";
   const lossesA = toIdMap(r.attackerLosses);
   const lossesD = toIdMap(r.defenderLosses);
@@ -338,19 +615,37 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
   const luck = Number(r.luck ?? 0);
   const p = luck < 0 ? -2 * luck : 0;
   const g = luck > 0 ? 2 * luck : 0;
-  const loot = { wood: Math.floor(r.lootWood ?? 0), stone: Math.floor(r.lootClay ?? 0), iron: Math.floor(r.lootIron ?? 0) };
-  const used = loot.wood + loot.stone + loot.iron;
+  const haul = reportLoot(r);
+  const loot = { wood: haul.wood, stone: haul.clay, iron: haul.iron };
+  const used = haul.total;
   const max = r.lootCapacity ?? used;
-  const idx = reports.findIndex((x) => x.id === r.id);
-  const next = reports[idx + 1] ?? r;
-  const subject = `${attackerName(r)} (${r.attackerVillageName}) attacks ${toName}`;
-  const exportCode = useMemo(() => {
-    try {
-      return btoa(JSON.stringify(r));
-    } catch {
-      return "";
-    }
-  }, [r]);
+  const subject = `${attackerName(r)} (${fromName}) ${battleVerb(r)} ${toName}`;
+  // the battle as it was fought (luck, morale, night bonus, wall), so the simulator gives the report's result;
+  // the defenders only when the report shows them
+  const toSim = (e, att, def, wall) => {
+    setSimPreset(simForm({ att, def: showDefenderTroops ? def : {}, wall, morale: r.morale, luck, night: (r.nightBonus ?? 100) > 100 }));
+    go(e, "place:sim");
+  };
+  // "attack again": from the village the attack came from (still ours?), at the other side's village
+  const own = (side) => side.id != null && villages.some((v) => v.id === side.id && v.ownerType === "PLAYER" && v.ownerName === PLAYER_NAME);
+  const enemy = r.defenderView ? from : toSide;
+  const canRepeat = !r.defenderView && own(from);
+  const attackFrom = (e, villageId, units) => {
+    if (units) setCommandPreset(villageId, units);
+    if (villageId != null && villageId !== currentVillageId) onSelectVillage?.(villageId);
+    go(e, "place:" + enemy.id);
+  };
+  const [exporting, setExporting] = useState(false);
+  const winner = won ? attackerName(r) : r.defenderPlayer ?? to?.ownerName ?? "Defender";
+  const exportCode = exporting
+    ? reportBBCode(r, {
+        subject, time: fmtOnTime(r.occurredAt), winner, luck, showDefenderTroops, ids: toIdMap,
+        attacker: r.attackerPlayer ?? (from.live?.ownerType === "PLAYER" ? from.live.ownerName : null),
+        defender: r.defenderPlayer ?? (to?.ownerType === "PLAYER" ? to.ownerName : null),
+        fromLabel: fromName, toLabel: toName, beforeA, lossesA, beforeD, lossesD,
+        loot: won && !scoutsOnly(r) ? { ...haul, max } : null,
+      })
+    : "";
 
   return (
     <>
@@ -370,28 +665,34 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
                       <a href="#" onClick={(e) => e.preventDefault()}>Verschieben</a>
                     </td>
                     <td align="center" width="20%">
+                      <ReportStep r={r} reports={reports} mode={mode} go={go} dir={-1} />
+                    </td>
+                    <td align="center" width="20%">
                       <a
                         href="#"
                         onClick={(e) => {
                           onDelete([r.id]);
-                          go(e, "report:all");
+                          go(e, "report:" + mode);
                         }}
                       >
                         Delete
                       </a>
                     </td>
-                    <td align="center" width="20%" style={{ display: "none" }}>
-                      {/* TODO */}
-                      <a href="#" onClick={(e) => e.preventDefault()}>
-                        <span className="">Exportieren</span>
+                    <td align="center" width="20%">
+                      <a
+                        href="#"
+                        id="report_export"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setExporting((x) => !x);
+                        }}
+                      >
+                        Export
                       </a>
                     </td>
                     <td align="center" width="20%">
-                      <a href="#" id="report-next" className="" onClick={(e) => go(e, `report:all:${next.id}`)}>
-                        <img src="/graphic/arrow_up.png" style={{ verticalAlign: -2 }} alt="" className="" />
-                      </a>
+                      <ReportStep r={r} reports={reports} mode={mode} go={go} dir={1} />
                     </td>
-                    <td align="center" width="20%" />
                   </tr>
                   <tr className="move_list" style={{ display: "none" }}>
                     {/* TODO */}
@@ -427,7 +728,7 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
                   </tr>
                   <tr>
                     <td colSpan="2" valign="top" height="160" style={{ border: "solid 1px black", padding: 4 }}>
-                      <h3>{`${won ? attackerName(r) : r.defenderPlayer ?? to?.ownerName ?? "Defender"} has won`}</h3>
+                      <h3>{`${winner} has won`}</h3>
                       <div className="report_image image_attack_won">
                         <div className="report_transparent_overlay">
                           <h4>Attackerluck</h4>
@@ -464,6 +765,10 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
                               </tr>
                             </tbody>
                           </table>
+                          {r.morale != null && <h4>{`Morale: ${r.morale}%`}</h4>}
+                          {r.nightBonus != null && r.nightBonus > 100 && (
+                            <h4>{`Night bonus: defence x${r.nightBonus / 100}`}</h4>
+                          )}
                         </div>
                       </div>
 
@@ -472,15 +777,15 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
                           <tr>
                             <th style={{ width: "20%" }}>Attacker:</th>
                             <th>
-                              <a href="#" onClick={(e) => navigateTo(e, r.attackerPlayer ? "info_player:p_" + r.attackerPlayer : "info_player", go)}>{attackerName(r)}</a>
+                              <a href={hashOf(r.attackerPlayer ? "info_player:p_" + r.attackerPlayer : "info_player")} onClick={(e) => navigateTo(e, r.attackerPlayer ? "info_player:p_" + r.attackerPlayer : "info_player", go)}>{attackerName(r)}</a>
                             </th>
                           </tr>
                           <tr>
                             <td>origin:</td>
                             <td>
                               <span className="village_anchor contexted" data-player="2" data-id={from?.id ?? ""}>
-                                <a href="#" onClick={(e) => navigateTo(e, from?.id ? "info_village:" + from.id : "info_village", go)}>{fromName}</a>{" "}
-                                <a className="ctx" href="#" onClick={(e) => e.preventDefault()} />
+                                <a href={hashOf(from?.id ? "info_village:" + from.id : "info_village")} onClick={(e) => navigateTo(e, from?.id ? "info_village:" + from.id : "info_village", go)}>{fromName}</a>{" "}
+                                <VillageContext village={from.live} currentId={currentVillageId} go={go} />
                               </span>
                             </td>
                           </tr>
@@ -497,14 +802,14 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
                         <tbody>
                           <tr>
                             <th style={{ width: "20%" }}>Defender:</th>
-                            <th>{r.defenderPlayer ?? (to?.ownerType === "PLAYER" ? to.ownerName : null) ? <a href="#" onClick={(e) => navigateTo(e, "info_player:p_" + (r.defenderPlayer ?? to.ownerName), go)}>{r.defenderPlayer ?? to.ownerName}</a> : "---"}</th>
+                            <th>{r.defenderPlayer ?? (to?.ownerType === "PLAYER" ? to.ownerName : null) ? <a href={hashOf("info_player:p_" + (r.defenderPlayer ?? to.ownerName))} onClick={(e) => navigateTo(e, "info_player:p_" + (r.defenderPlayer ?? to.ownerName), go)}>{r.defenderPlayer ?? to.ownerName}</a> : "---"}</th>
                           </tr>
                           <tr>
                             <td>target:</td>
                             <td>
-                              <span className="village_anchor contexted" data-player="0" data-id={to?.id ?? ""}>
-                                <a href="#" onClick={(e) => navigateTo(e, to?.id ? "info_village:" + to.id : "info_village", go)}>{toName}</a>{" "}
-                                <a className="ctx" href="#" onClick={(e) => e.preventDefault()} />
+                              <span className="village_anchor contexted" data-player="0" data-id={toSide.id ?? ""}>
+                                <a href={hashOf(toSide.id ? "info_village:" + toSide.id : "info_village")} onClick={(e) => navigateTo(e, toSide.id ? "info_village:" + toSide.id : "info_village", go)}>{toName}</a>{" "}
+                                <VillageContext village={toSide.live} currentId={currentVillageId} go={go} />
                               </span>
                             </td>
                           </tr>
@@ -527,7 +832,7 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
                       <br />
                       <table id="attack_results" width="100%" style={{ border: "1px solid #DED3B9" }}>
                         <tbody>
-                          {won && !r.spy?.level && (
+                          {won && !scoutsOnly(r) && (
                             <tr>
                               <th>Loot:</th>
                               <td width="250">
@@ -539,12 +844,6 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
                                 ))}
                               </td>
                               <td>{`${used}/${max}`}</td>
-                            </tr>
-                          )}
-                          {r.morale != null && r.morale < 100 && (
-                            <tr>
-                              <th>Morale:</th>
-                              <td colSpan="2">{`${r.morale}%`}</td>
                             </tr>
                           )}
                           {r.wallBefore != null && r.wallAfter != null && r.wallAfter < r.wallBefore && (
@@ -583,26 +882,31 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
                       </table>
                       {r.spy && <SpyInfo spy={r.spy} popup={popup} />}
                       <br />
-                      {/* TODO below */}
-                      <a style={{ display: "none" }} href="#" onClick={(e) => e.preventDefault()}>
+                      <a id="sim_insert_all" href="#" onClick={(e) => toSim(e, beforeA, beforeD, r.wallBefore)}>
                         » Insert troops into the simulator
                       </a>
                       <br />
-                      <a style={{ display: "none" }} href="#" onClick={(e) => e.preventDefault()}>
+                      <a id="sim_insert_survivors" href="#" onClick={(e) => toSim(e, afterA, afterD, r.wallAfter ?? r.wallBefore)}>
                         » Insert surviving troops into the simulator
                       </a>
                       <hr />
-                      <a style={{ display: "none" }} href="#" onClick={(e) => e.preventDefault()}>
-                        » Attack the village
-                      </a>
-                      <br />
-                      <a style={{ display: "none" }} href="#" onClick={(e) => e.preventDefault()}>
-                        » Mit gleichen Truppe noch einmal angreifen
-                      </a>
-                      <br />
-                      <a style={{ display: "none" }} href="#" onClick={(e) => e.preventDefault()}>
-                        » Mit allen Truppe noch einmal angreifen
-                      </a>
+                      {enemy.live && !own(enemy) && (
+                        <a id="report_attack" href="#" onClick={(e) => attackFrom(e, canRepeat ? from.id : null)}>
+                          » Attack this village
+                        </a>
+                      )}
+                      {canRepeat && enemy.live && (
+                        <>
+                          <br />
+                          <a id="report_attack_same" href="#" onClick={(e) => attackFrom(e, from.id, beforeA)}>
+                            » Attack again with the same troops
+                          </a>
+                          <br />
+                          <a id="report_attack_all" href="#" onClick={(e) => attackFrom(e, from.id, "all")}>
+                            » Attack again with all troops
+                          </a>
+                        </>
+                      )}
                       <hr />
                       <a style={{ display: "none" }} href="#" onClick={(e) => e.preventDefault()}>
                         » Publish the report
@@ -615,24 +919,34 @@ function ReportView({ report: r, reports, villages, go, popup, onDelete }) {
           </tr>
         </tbody>
       </table>
-      {/* TODO Export Report + Quickedit below */}
-      <textarea
-        cols="55"
-        rows="7"
-        onClick={(e) => {
-          e.target.focus();
-          e.target.select();
-        }}
-        readOnly
-        id="report_export_code"
-        style={{ display: "none" }}
-        value={`[spoiler][report_export]${exportCode}[/report_export][/spoiler]`}
-      />
+      {exporting && (
+        <table className="vis" width="470" id="report_export_box">
+          <tbody>
+            <tr>
+              <th>Export as BB code</th>
+            </tr>
+            <tr>
+              <td>
+                <p style={{ margin: "2px 0 4px" }}>Copy this into a forum post, tribe mail or message to show the report there.</p>
+                <textarea
+                  cols="55"
+                  rows="12"
+                  style={{ width: "98%" }}
+                  onClick={(e) => e.target.select()}
+                  readOnly
+                  id="report_export_code"
+                  value={exportCode}
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      )}
     </>
   );
 }
 
-export function ReportsScreen({ reports = [], mode = "all", go }) {
+export function ReportsScreen({ reports = [], mode = "all", go, onReportsChanged, onSelectVillage, currentVillageId }) {
   const villages = useVillages();
   const popup = useUnitPopup();
   const [deleted, setDeleted] = useState(() => loadSet(LS_DELETED));
@@ -642,8 +956,8 @@ export function ReportsScreen({ reports = [], mode = "all", go }) {
   // "report:<mode>:<id>" -> single report view (original: &mode=all&view=<id>)
   const parts = hashParts();
   const viewId = parts[0] === "report" && parts[2] ? Number(parts[2]) : null;
-  // the "attacks" / "Defenses" tabs split the reports by the side the viewer was on
-  const visible = reports.filter((r) => !deleted.has(r.id) && (mode === "attack" ? !r.defenderView : mode === "defense" ? !!r.defenderView : true));
+  // "attacks" / "Defenses" split the battles by the side the viewer was on; "support" / "trade" by kind
+  const visible = reports.filter((r) => !deleted.has(r.id) && inMode(r, mode));
   const viewed = viewId != null ? visible.find((r) => r.id === viewId) : null;
 
   useEffect(() => {
@@ -654,16 +968,37 @@ export function ReportsScreen({ reports = [], mode = "all", go }) {
     }
   }, [viewed, readIds]);
 
+  const [deleteError, setDeleteError] = useState(null);
+  // hidden at once, deleted on the server, then the list is fetched again; shown again if the server refused
   const onDelete = (ids) => {
-    const next = new Set(deleted);
-    ids.forEach((i) => next.add(i));
-    setDeleted(next);
-    saveSet(LS_DELETED, next);
+    setDeleteError(null);
+    setDeleted((d) => new Set([...d, ...ids]));
+    api.deleteReports(ids)
+      .then(() => onReportsChanged?.())
+      .catch((err) => {
+        setDeleted((d) => new Set([...d].filter((i) => !ids.includes(i))));
+        setDeleteError(err?.message ?? "The reports could not be deleted.");
+      });
   };
+  // reports only hidden by an older version of this page: delete the ones of this world's list on the server
+  useEffect(() => {
+    const old = loadSet(LS_DELETED);
+    const here = reports.filter((r) => old.has(r.id)).map((r) => r.id).slice(0, 1000);
+    if (here.length === 0) return;
+    api.deleteReports(here)
+      .then(() => {
+        const left = loadSet(LS_DELETED);
+        here.forEach((i) => left.delete(i));
+        saveSet(LS_DELETED, left);
+        onReportsChanged?.();
+      })
+      .catch(() => { /* still hidden; tried again next time */ });
+  }, [reports, onReportsChanged]);
 
   // tabs of the original all lead to the same "all" list
   const nav = (e, target) => {
     if (go) return go(e, target);
+    if (newTabClick(e)) return;
     if (e) e.preventDefault();
     setHashTarget(target);
     force((n) => n + 1);
@@ -672,6 +1007,7 @@ export function ReportsScreen({ reports = [], mode = "all", go }) {
   return (
     <>
       <h2>Reports</h2>
+      {deleteError && <div className="error_box">{deleteError}</div>}
 
       <table className="no_spacing" width="100%">
         <tbody>
@@ -681,8 +1017,8 @@ export function ReportsScreen({ reports = [], mode = "all", go }) {
                 <tbody>
                   {REPORT_MODES.map(([m, label]) => (
                     <tr key={m}>
-                      <td className={m === (["attack", "defense"].includes(mode) ? mode : "all") ? "selected" : undefined} style={{ minWidth: 80 }}>
-                        <a href="#" onClick={(e) => nav(e, "report:" + m)}>
+                      <td className={m === (FILTERING_MODES.includes(mode) ? mode : "all") ? "selected" : undefined} style={{ minWidth: 80 }}>
+                        <a href={hashOf("report:" + m)} onClick={(e) => nav(e, "report:" + m)}>
                           {label + " "}
                         </a>
                       </td>
@@ -692,10 +1028,12 @@ export function ReportsScreen({ reports = [], mode = "all", go }) {
               </table>
             </td>
             <td valign="top" width="100%">
-              {viewed ? (
-                <ReportView report={viewed} reports={visible} villages={villages} go={nav} popup={popup} onDelete={onDelete} />
+              {viewed && !isBattle(viewed) ? (
+                <OtherReportView report={viewed} reports={visible} mode={mode} villages={villages} go={nav} popup={popup} onDelete={onDelete} />
+              ) : viewed ? (
+                <ReportView report={viewed} reports={visible} mode={mode} villages={villages} go={nav} popup={popup} onDelete={onDelete} onSelectVillage={onSelectVillage} currentVillageId={currentVillageId} />
               ) : (
-                <ReportList reports={visible} villages={villages} go={nav} readIds={readIds} onDelete={onDelete} />
+                <ReportList reports={visible} mode={mode} villages={villages} go={nav} readIds={readIds} onDelete={onDelete} />
               )}
             </td>
           </tr>

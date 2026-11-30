@@ -26,6 +26,14 @@ public record VillageStateDto(
         List<MovementDto> outgoingMovements,
         List<MovementDto> incomingMovements,
         double worldSpeed,
+        double travelSpeed, // world speed times the world's unit speed: what troops travel at
+        double basicDefense, // free defence every village has on top of its troops (world setting)
+        double nightBonus, // defence factor during the night hours (world setting; the simulator uses it)
+        boolean destroyBuildings, // whether rams/catapults damage buildings (world setting; off = the wall stays in battle)
+        boolean attackSelf, // whether this world lets a player attack their own villages
+        boolean supportTribeOnly, // world setting supportTargets = "tribe": support only to own and tribe members' villages (else any village)
+        boolean moraleOn, // world setting morale is not "off": attacks on much smaller players are weakened
+        int buildQueueSurcharge, // percent the next build order costs extra for its queue position (0 = none)
         double prodToSeconds,
         double prodToMinutes,
         String worldName,
@@ -69,9 +77,14 @@ public record VillageStateDto(
 
     public record BuildingDto(String type, int level, int maxLevel, boolean maxedOrQueued,
                                int nextWood, int nextClay, int nextIron, long nextSeconds,
-                               int nextPop, boolean requirementsMet) {}
+                               int nextPop, boolean requirementsMet,
+                               // demolition (HQ "Demolish"): one is queued; the next one would take this long, 0 = not possible;
+                               // the farm space it frees (the population of the level it takes away)
+                               boolean demolishing, long demolishSeconds, int demolishPop) {}
 
-    public record BuildQueueDto(String type, int targetLevel, Instant startedAt, Instant completesAt, Long id, long durationSeconds) {}
+    // popIncrease: the farm space the order takes once built (already reserved: BuildService counts it as used)
+    public record BuildQueueDto(String type, int targetLevel, Instant startedAt, Instant completesAt, Long id, long durationSeconds,
+                                int popIncrease, boolean demolish) {}
 
     public record TrainQueueDto(String type, int totalCount, int producedCount, Instant startedAt, Instant completesAt, Long id, long perUnitSeconds, boolean decommission) {}
 
@@ -81,6 +94,9 @@ public record VillageStateDto(
     // total from the market level, available = not away on a trip, capacity = load per merchant.
     public record MerchantsDto(int total, int available, int capacity) {}
 
+    // other* = the village at the other end: the target of an outgoing command, the origin of an incoming one.
+    // label = the name the viewer gave the command (null = the default one).
     public record MovementDto(Long id, String type, String otherVillageName, Instant arrivesAt, Map<String, Integer> units,
-                              Long originVillageId, Long targetVillageId, Instant departedAt, double wood, double clay, double iron) {}
+                              Long originVillageId, Long targetVillageId, Instant departedAt, double wood, double clay, double iron,
+                              int otherX, int otherY, Instant cancelUntil, String label) {}
 }

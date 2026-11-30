@@ -3,6 +3,8 @@ package se.oscarwiklund.twlan2.backend.service.npc;
 import se.oscarwiklund.twlan2.backend.domain.*;
 import se.oscarwiklund.twlan2.backend.repo.NpcGrudgeRepository;
 import se.oscarwiklund.twlan2.backend.repo.NpcIntelRepository;
+import se.oscarwiklund.twlan2.backend.repo.VillageRepository;
+import se.oscarwiklund.twlan2.backend.service.WorldSettings;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,13 +21,18 @@ public class NpcIntelService {
     // A picture of a garrison is trusted for this many *world* seconds (real time divided by the world speed).
     public static final double FRESH_WORLD_SECONDS = 5400;
     public static final double MAX_GRUDGE = 5;
+    // a war target too strong for the NPC is not scouted again for this many world hours, or until its army is this much stronger
+    public static final double SAVING_WORLD_HOURS = 24;
+    public static final double SAVING_GROWTH = 1.25;
 
     private final NpcIntelRepository intel;
     private final NpcGrudgeRepository grudges;
+    private final VillageRepository villages;
 
-    public NpcIntelService(NpcIntelRepository intel, NpcGrudgeRepository grudges) {
+    public NpcIntelService(NpcIntelRepository intel, NpcGrudgeRepository grudges, VillageRepository villages) {
         this.intel = intel;
         this.grudges = grudges;
+        this.villages = villages;
     }
 
     // ---- pure helpers ----------------------------------------------------------------------------------------------
@@ -65,6 +72,14 @@ public class NpcIntelService {
         return worldSeconds <= FRESH_WORLD_SECONDS;
     }
 
+    // Saving up for a war target that was too strong (#123): its old report stands in for fresh scouting until the army
+    // has grown by SAVING_GROWTH or SAVING_WORLD_HOURS have passed (world hours, speed capped at 50 like fresh()).
+    public static boolean saving(NpcIntel i, double armyPower, double worldSpeed, Instant now) {
+        if (i == null || i.getSavingPower() == null || i.getSavingSince() == null || i.getTroops() == null) return false;
+        double hours = Duration.between(i.getSavingSince(), now).toMillis() / 3_600_000.0 * Math.min(50, Math.max(1, worldSpeed));
+        return hours < SAVING_WORLD_HOURS && armyPower < SAVING_GROWTH * i.getSavingPower();
+    }
+
     // A grudge fades with a half-life of 12 world hours (real time / speed, speed capped at 50).
     public static double decayed(double score, Instant updatedAt, double worldSpeed, Instant now) {
         double hours = Duration.between(updatedAt, now).toMillis() / 3_600_000.0 * Math.min(50, Math.max(1, worldSpeed));
@@ -93,15 +108,81 @@ public class NpcIntelService {
     // Scouts made it through: resources (spy level 1), buildings (2: the wall) and the garrison at home (3).
     @Transactional
     public void spy(World world, Account npc, Village target, int level, Map<UnitType, Integer> homeTroops, Integer wall,
-                    double wood, double clay, double iron) {
+                    double wood, double clay, double iron, int scoutsSent) {
         NpcIntel i = row(world, npc, target);
         i.setSource("SCOUT");
         i.setSeenAt(Instant.now());
         if (level >= 1) { i.setWood((int) wood); i.setClay((int) clay); i.setIron((int) iron); }
         if (level >= 2 && wall != null) i.setWall(wall);
-        if (level >= 3) i.setTroops(format(homeTroops));
+        if (level >= 3) {
+            i.setTroops(format(homeTroops));
+            i.setSavingPower(null); // a new picture: judged afresh
+            i.setSavingSince(null);
+        }
         else if (i.getTroops() != null) i.setTroops(null); // no garrison seen: not enough to attack on
+        scoutRun(world, npc, target, i, level >= 3, scoutsSent);
         intel.save(i);
+    }
+
+    // Every scout died (or too few came through to see anything): a failed run.
+    @Transactional
+    public void scoutsLost(World world, Account npc, Village target, int scoutsSent) {
+        NpcIntel i = row(world, npc, target);
+        scoutRun(world, npc, target, i, false, scoutsSent);
+        intel.save(i);
+    }
+
+    // Counts scouting runs that saw no garrison in a row. They count per player: scouts that die at one of a player's
+    // villages die at the others too, and counted per village a player with 10 villages saw 20 dead parties before the
+    // pause. Two failed runs at any of the player's villages pause scouting all of them for the world's
+    // warScoutPauseHours (NpcMilitary honours the pause for war targets). A run that saw the garrison resets its village.
+    private void scoutRun(World world, Account npc, Village target, NpcIntel i, boolean sawGarrison, int scoutsSent) {
+        i.setScoutsSent(scoutsSent);
+        if (sawGarrison) {
+            i.setFailedScouts(0);
+            i.setScoutPausedUntil(null);
+            return;
+        }
+        i.setFailedScouts(i.getFailedScouts() + 1);
+        Instant now = Instant.now();
+        List<Village> theirs = target.getOwner() == null ? List.of(target)
+                : villages.findByOwner(target.getOwner()).stream().filter(v -> world.getId().equals(v.getWorld().getId())).toList();
+        Set<Long> ids = new HashSet<>();
+        for (Village v : theirs) ids.add(v.getId());
+        int failed = i.getFailedScouts();
+        for (NpcIntel other : intel.findByAccountId(npc.getId())) {
+            if (ids.contains(other.getTargetVillageId()) && !other.getTargetVillageId().equals(target.getId())) failed += other.getFailedScouts();
+        }
+        if (failed < 2) return;
+        double hours = Math.max(0, WorldSettings.number(world, "warScoutPauseHours"));
+        Instant until = now.plusMillis(Math.round(hours * 3_600_000));
+        for (Village v : theirs) {
+            NpcIntel r = v.getId().equals(target.getId()) ? i : row(world, npc, v);
+            if (r.getScoutPausedUntil() != null && r.getScoutPausedUntil().isAfter(now)) continue; // already paused
+            r.setScoutPausedUntil(until);
+            if (r != i) intel.save(r);
+        }
+    }
+
+    // A scouted war target is too strong to attack: remember the army's power the first time, see saving().
+    @Transactional
+    public void tooStrong(Long accountId, Long targetVillageId, double armyPower) {
+        intel.findByAccountIdAndTargetVillageId(accountId, targetVillageId).ifPresent(i -> {
+            if (i.getSavingPower() != null) return;
+            i.setSavingPower(armyPower);
+            i.setSavingSince(Instant.now());
+            intel.save(i);
+        });
+    }
+
+    // The scouting pause is over: start counting failed runs afresh.
+    @Transactional
+    public void resumeScouting(Long accountId, Long targetVillageId) {
+        intel.findByAccountIdAndTargetVillageId(accountId, targetVillageId).ifPresent(i -> {
+            i.setFailedScouts(0);
+            i.setScoutPausedUntil(null);
+            intel.save(i);
+        });
     }
 
     // A battle at the target: after a win its garrison is gone; after a loss the NPC knows less than before.
@@ -111,18 +192,22 @@ public class NpcIntelService {
         Instant now = Instant.now();
         i.setLastAttackAt(now);
         i.setRaids(i.getRaids() + 1);
+        i.setSavingPower(null); // it attacked: no longer saving up
+        i.setSavingSince(null);
         if (won) {
             i.setSource("BATTLE");
             i.setSeenAt(now);
             i.setTroops("");
             i.setWall(wallAfter);
             i.setLastResult("WON");
+            i.setLossStreak(0);
             i.setLastLoot(loot);
             // the resources it saw are stale now (it took some): forget them, a raid estimate uses the loot
             i.setWood(null); i.setClay(null); i.setIron(null);
         } else {
             i.setLastResult("LOST");
             i.setLosses(i.getLosses() + 1);
+            i.setLossStreak(i.getLossStreak() + 1);
             i.setTroops(null); // the old picture was wrong
         }
         intel.save(i);

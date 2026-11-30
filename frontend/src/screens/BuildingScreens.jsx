@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useRef } from "react";
 import { fmtDuration, onTime } from "../lib/data";
+import { capacityFactor, populationFactor, productionFactor } from "../lib/bonus";
 import { GreyNum, MissingScreen, Timer } from "../lib/ui";
+import { useQueueDrag } from "../lib/queueDrag";
 import { SmithBody } from "./buildings/SmithBody";
 import { SnobBody } from "./buildings/SnobBody";
 import { StatueBody } from "./buildings/StatueBody";
@@ -13,6 +15,7 @@ import {
   buildState,
   confirmBox,
   costAt,
+  demolitionsOfId,
   hideCapacity,
   levelOfId,
   midImg,
@@ -24,6 +27,7 @@ import {
   showMessage,
   useLiveRes,
   wallStats,
+  farmCapacityAt,
   warehouseCapacityAt,
 } from "../lib/buildings";
 
@@ -61,8 +65,9 @@ function BuildingHeader({ id, level }) {
 // the server lets an order with less than 3 minutes left be completed for free
 const FREE_FINISH_MS = 180 * 1000;
 
-function BuildQueue({ village, hq, onCancel, onFinish }) {
+function BuildQueue({ village, hq, onCancel, onMove, onFinish }) {
   const queue = village.buildQueue;
+  const drag = useQueueDrag(onMove && ((from, to) => onMove(queue[from], to)));
   if (queue.length === 0) return null;
   const rows = [];
   let cursor = null;
@@ -95,12 +100,13 @@ function BuildQueue({ village, hq, onCancel, onFinish }) {
                 key={r.idx}
                 className={r.active ? "lit nodrag" : "sortable_row nowrap"}
                 id={r.active ? undefined : `buildorder_${wi}`}
+                {...(r.active ? {} : drag.row(r.idx))}
               >
                 <td width="250" className="nowrap lit-item">
                   <img src={midImg(r.id, r.q.targetLevel)} title="" alt="" className="bmain_list_img" />
                   {B[r.id].name}
                   <br />
-                  {`Level ${r.q.targetLevel}`}
+                  {r.q.demolish ? `Demolish to level ${r.q.targetLevel}` : `Level ${r.q.targetLevel}`}
                 </td>
                 <td width="100" className="nowrap lit-item">
                   {r.active ? <Timer target={r.finish} /> : <span>{fmtDuration(r.seconds * 1000)}</span>}
@@ -126,6 +132,7 @@ function BuildQueue({ village, hq, onCancel, onFinish }) {
                     <div
                       style={{ width: 11, height: 11, backgroundImage: "url(/graphic/sorthandle.png)", cursor: "pointer" }}
                       className="bqhandle"
+                      {...drag.handle(r.idx)}
                       title="Here you can change the order of your building queue by dragging them to the desired location with your mouse."
                     />
                   )}
@@ -164,6 +171,17 @@ function OrderProgress({ start, finish }) {
 
 /* --------------------------------------------------------- build table */
 
+/* The build queue's extra cost (world buildqueueStart/buildqueueMultiply), already included in the price it follows. */
+function QueueSurcharge({ village }) {
+  const pct = village.buildQueueSurcharge ?? 0;
+  if (pct <= 0) return null;
+  return (
+    <span className="queue_surcharge" title="Extra cost for ordering behind a long build queue" style={{ color: "#b40000", fontSize: "0.85em", marginLeft: 3 }}>
+      {`(+${pct}%)`}
+    </span>
+  );
+}
+
 function BuildRow({ village, id, live, go, onBuild }) {
   const b = B[id];
   const info = buildInfo(village, id);
@@ -180,6 +198,17 @@ function BuildRow({ village, id, live, go, onBuild }) {
       <span style={{ fontSize: "0.9em" }}>{levelText(info.level)}</span>
     </td>
   );
+  const dto = b.type ? (village.buildings ?? []).find((x) => x.type === b.type) : null;
+  if (dto?.demolishing) {
+    return (
+      <tr id={`main_buildrow_${id}`}>
+        {head}
+        <td colSpan="6" align="center" className="inactive">
+          Being demolished
+        </td>
+      </tr>
+    );
+  }
   if (info.maxed) {
     return (
       <tr id={`main_buildrow_${id}`} className="completed">
@@ -198,14 +227,17 @@ function BuildRow({ village, id, live, go, onBuild }) {
       <td className={"cost_wood" + (live.wood < info.wood ? " warn" : "")} data-cost={info.wood}>
         <span className="icon header wood"></span>
         {info.wood}
+        <QueueSurcharge village={village} />
       </td>
       <td className={"cost_stone" + (live.stone < info.stone ? " warn" : "")} data-cost={info.stone}>
         <span className="icon header stone"></span>
         {info.stone}
+        <QueueSurcharge village={village} />
       </td>
       <td className={"cost_iron" + (live.iron < info.iron ? " warn" : "")} data-cost={info.iron}>
         <span className="icon header iron"></span>
         {info.iron}
+        <QueueSurcharge village={village} />
       </td>
       <td>
         <span className="icon header population"></span>
@@ -333,8 +365,61 @@ function BuildingWrapper({ village, live, go, onBuild }) {
   );
 }
 
+/* From headquarters level 15 buildings can be taken down a level at a time (free; BuildService.demolish). */
+const DEMOLISH_HQ_LEVEL = 15;
+
+function DemolishTable({ village, onDemolish }) {
+  const rows = ORDER.filter((id) => B[id].type)
+    .map((id) => ({ id, dto: village.buildings?.find((x) => x.type === B[id].type), down: levelOfId(village, id) - demolitionsOfId(village, id) }))
+    .filter((r) => r.dto?.demolishSeconds > 0);
+  const demolish = (e, r) => {
+    e.preventDefault();
+    const pop = r.dto.demolishPop > 0 ? ` Frees ${r.dto.demolishPop} farm space; no resources are refunded.` : " No resources are refunded.";
+    confirmBox(`Demolish ${B[r.id].name} to level ${r.down - 1}?${pop}`, () => onDemolish?.(B[r.id].type));
+  };
+  return (
+    <>
+      <table id="demolish" className="vis nowrap" width="100%">
+        <tbody>
+          <tr>
+            <th width="220">Demolish</th>
+            <th width="100">Duration</th>
+            <th width="100">Farm space</th>
+            <th>Lower one level, no resources are refunded</th>
+          </tr>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td>
+                <img src={midImg(r.id, r.down)} title={B[r.id].name} alt="" className="bmain_list_img" />
+                {B[r.id].name} <span style={{ fontSize: "0.9em" }}>{`(Level ${r.down})`}</span>
+              </td>
+              <td>
+                <span className="icon header time"></span>
+                {fmtDuration(r.dto.demolishSeconds * 1000)}
+              </td>
+              <td title="Farm space freed when the demolition is done">
+                <span className="icon header population"></span>
+                {r.dto.demolishPop > 0 ? `+${r.dto.demolishPop}` : "0"}
+              </td>
+              <td>
+                <a href="#" className="btn" onClick={(e) => demolish(e, r)}>{`Demolish to level ${r.down - 1}`}</a>
+              </td>
+            </tr>
+          ))}
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan="4" className="inactive">No building can be demolished right now.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <br />
+    </>
+  );
+}
+
 /* main/index.php */
-function MainBody({ village, go, onBuild, onCancelBuild, onFinishBuild, onRename }) {
+function MainBody({ village, go, onBuild, onCancelBuild, onDemolish, onMoveBuild, onFinishBuild, onRename }) {
   const live = useLiveRes(village);
   const pending = useRef(null);
   const qlen = village.buildQueue.length;
@@ -373,8 +458,9 @@ function MainBody({ village, go, onBuild, onCancelBuild, onFinishBuild, onRename
         <tbody>
           <tr>
             <td>
-              <BuildQueue village={village} hq={hq} onCancel={cancel} onFinish={onFinishBuild} />
+              <BuildQueue village={village} hq={hq} onCancel={cancel} onMove={onMoveBuild} onFinish={onFinishBuild} />
               <BuildingWrapper village={village} live={live} go={go} onBuild={build} />
+              {hq >= DEMOLISH_HQ_LEVEL && <DemolishTable village={village} onDemolish={onDemolish} />}
             </td>
           </tr>
         </tbody>
@@ -412,6 +498,7 @@ function PitBody({ village, id, level }) {
   const local = Math.round(pitProduction(level) * speed);
   const next = Math.round(pitProduction(level + 1) * speed);
   const total = Math.round(village[key]);
+  const nextTotal = Math.round(pitProduction(level + 1) * speed * productionFactor(village.bonus, res)); // a bonus village's extra grows with it
   return (
     <table className="vis" cellSpacing="1" cellPadding="3">
       <tbody>
@@ -444,7 +531,7 @@ function PitBody({ village, id, level }) {
           </td>
           {hasNext && (
             <td className="inactive">
-              <GreyNum n={total - local + next} />
+              <GreyNum n={nextTotal} />
             </td>
           )}
         </tr>
@@ -456,6 +543,67 @@ function PitBody({ village, id, level }) {
 /* --------------------------------------------------------------- storage */
 
 /* game/storage/index.php */
+/* farm: the original has no page for it ("couldn't be found"); this one shows the population like the warehouse page
+   shows the storage. Capacity: BuildingType.farmCapacity * the bonus village factor, rounded down (VillageService). */
+function FarmBody({ village, level }) {
+  const cap = village.populationCapacity;
+  const used = village.populationUsed;
+  return (
+    <>
+      <br />
+      <table className="vis " width="600px">
+        <tbody>
+          <tr>
+            <th>Population</th>
+            <th>Farmers</th>
+          </tr>
+          <tr>
+            <td>Current maximum population</td>
+            <td width="160px">
+              <b>
+                <GreyNum n={cap} />
+              </b>
+            </td>
+          </tr>
+          {level < B.farm.max && (
+            <tr>
+              <td>{`Maximum population on level ${level + 1} `}</td>
+              <td>
+                <b>
+                  <GreyNum n={Math.floor(farmCapacityAt(level + 1) * populationFactor(village.bonus))} />
+                </b>
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <br />
+      <table className="vis " width="600px">
+        <tbody>
+          <tr>
+            <th>Farmers in use</th>
+            <th>Farmers</th>
+          </tr>
+          <tr>
+            <td>Buildings and troops (at home, on the road, as support and being recruited)</td>
+            <td width="160px">
+              <GreyNum n={used} />
+            </td>
+          </tr>
+          <tr>
+            <td>Free</td>
+            <td>
+              <b>
+                <GreyNum n={Math.max(0, cap - used)} />
+              </b>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </>
+  );
+}
+
 function StorageBody({ village, level }) {
   const live = useLiveRes(village);
   const cap = village.warehouseCapacity;
@@ -481,7 +629,7 @@ function StorageBody({ village, level }) {
               <td>{`Storage capacity on level ${level + 1} `}</td>
               <td>
                 <b>
-                  <GreyNum n={warehouseCapacityAt(level + 1)} />
+                  <GreyNum n={Math.round(warehouseCapacityAt(level + 1) * capacityFactor(village.bonus))} />
                 </b>
               </td>
             </tr>
@@ -585,9 +733,9 @@ function HideBody({ village, level }) {
 /* ------------------------------------------------------------------ wall */
 
 /* game/wall/index.php */
-function WallBody({ level }) {
-  const cur = wallStats(level);
-  const next = wallStats(level + 1);
+function WallBody({ village, level }) {
+  const cur = wallStats(level, village.basicDefense);
+  const next = wallStats(level + 1, village.basicDefense);
   return (
     <table className="vis">
       <tbody>
@@ -657,13 +805,13 @@ function LayoutModes({ id, modes, mode, go }) {
 /* Buildings whose level>0 page is the recruitment screen (TrainBuildingScreen, routed by App as screen=<id>). */
 const TRAIN_BUILDINGS = new Set(["barracks", "stable", "garage"]);
 
-export function BuildingScreen({ village, type, onBuild, onCancelBuild, onFinishBuild, onRename, onTrain, onCancelTrain, onRenamePaladin, onMintCoin, onResearch, onCancelResearch, go }) {
+export function BuildingScreen({ village, type, onBuild, onCancelBuild, onDemolish, onMoveBuild, onFinishBuild, onRename, onTrain, onCancelTrain, onMoveTrain, onRenamePaladin, onMintCoin, onResearch, onCancelResearch, go }) {
   const id = resolveId(type);
   if (!id || MISSING_CLASS[id]) return <MissingScreen name={MISSING_CLASS[id] ?? String(type)} />;
-  return <BuildingPage village={village} id={id} onBuild={onBuild} onCancelBuild={onCancelBuild} onFinishBuild={onFinishBuild} onRename={onRename} onTrain={onTrain} onCancelTrain={onCancelTrain} onRenamePaladin={onRenamePaladin} onMintCoin={onMintCoin} onResearch={onResearch} onCancelResearch={onCancelResearch} go={go} />;
+  return <BuildingPage village={village} id={id} onBuild={onBuild} onCancelBuild={onCancelBuild} onDemolish={onDemolish} onMoveBuild={onMoveBuild} onFinishBuild={onFinishBuild} onRename={onRename} onTrain={onTrain} onCancelTrain={onCancelTrain} onMoveTrain={onMoveTrain} onRenamePaladin={onRenamePaladin} onMintCoin={onMintCoin} onResearch={onResearch} onCancelResearch={onCancelResearch} go={go} />;
 }
 
-function BuildingPage({ village, id, onBuild, onCancelBuild, onFinishBuild, onRename, onTrain, onCancelTrain, onRenamePaladin, onMintCoin, onResearch, onCancelResearch, go }) {
+function BuildingPage({ village, id, onBuild, onCancelBuild, onDemolish, onMoveBuild, onFinishBuild, onRename, onTrain, onCancelTrain, onMoveTrain, onRenamePaladin, onMintCoin, onResearch, onCancelResearch, go }) {
   const level = levelOfId(village, id);
   const toTrain = TRAIN_BUILDINGS.has(id) && level > 0;
   // "statue:inventory" (the App keeps the sub-mode in the location hash)
@@ -674,14 +822,15 @@ function BuildingPage({ village, id, onBuild, onCancelBuild, onFinishBuild, onRe
   }, [toTrain, go, id]);
 
   let body = null;
-  if (id === "main") body = <MainBody village={village} go={go} onBuild={onBuild} onCancelBuild={onCancelBuild} onFinishBuild={onFinishBuild} onRename={onRename} />;
+  if (id === "main") body = <MainBody village={village} go={go} onBuild={onBuild} onCancelBuild={onCancelBuild} onDemolish={onDemolish} onMoveBuild={onMoveBuild} onFinishBuild={onFinishBuild} onRename={onRename} />;
   else if (PIT_RES[id]) body = <PitBody village={village} id={id} level={level} />;
   else if (id === "storage") body = <StorageBody village={village} level={level} />;
+  else if (id === "farm") body = <FarmBody village={village} level={level} />;
   else if (id === "hide") body = <HideBody village={village} level={level} />;
-  else if (id === "wall") body = <WallBody level={level} />;
+  else if (id === "wall") body = <WallBody village={village} level={level} />;
   else if (id === "smith") body = <SmithBody village={village} onResearch={onResearch} onCancelResearch={onCancelResearch} />;
   else if (id === "statue") body = <StatueBody village={village} mode={statueMode} onTrain={onTrain} onCancelTrain={onCancelTrain} onRenamePaladin={onRenamePaladin} />;
-  else if (id === "snob") body = <SnobBody village={village} mode={modeFromHash(id)} go={go} onTrain={onTrain} onCancelTrain={onCancelTrain} onMintCoin={onMintCoin} />;
+  else if (id === "snob") body = <SnobBody village={village} mode={modeFromHash(id)} go={go} onTrain={onTrain} onCancelTrain={onCancelTrain} onMoveTrain={onMoveTrain} onMintCoin={onMintCoin} />;
 
   return (
     <>

@@ -1,4 +1,4 @@
-// Rally point -> Farm Assistant (place:farm). Premade armies ("templates" A, B, C) that go to a village with one click.
+// Rally point -> Farm Assistant (place:farm). Premade armies ("templates" A, B, C, ...; a new empty one appears once the last has troops) that go to a village with one click.
 // The original TWLan has no such page, so it is built from game.css classes (vis tables, btn, dots and unit icons) and
 // sends through the same attack command as the rally point. Templates, filters and hidden targets are kept per world
 // in the browser (lib/farm.js).
@@ -8,9 +8,10 @@ import { fmtDuration } from "../../lib/data";
 import { Timer } from "../../lib/ui";
 import { pushRecent } from "../../lib/targets";
 import {
-  TEMPLATE_KEYS, ago, cleanUnits, farmTargets, lastReports, loadHidden, loadSettings, loadTemplates,
-  onFarmSynced, reportDot, saveHidden, saveSettings, saveTemplates, templateProblem, toBackendUnits,
+  TEMPLATE_KEYS, visibleTemplateKeys, ago, cleanUnits, farmTargets, isBattle, lastReports, loadHidden, loadSettings, loadTemplates,
+  onFarmSynced, plunderable, reportDot, saveHidden, saveSettings, saveTemplates, templateProblem, toBackendUnits,
 } from "../../lib/farm";
+import { hashOf } from "../../lib/nav";
 
 const MAX_ROWS = 100;
 const inputsOf = (templates) =>
@@ -43,7 +44,7 @@ function TemplateEditor({ templates, home, onSave }) {
               </th>
             ))}
           </tr>
-          {TEMPLATE_KEYS.map((name) => (
+          {visibleTemplateKeys(templates).map((name) => (
             <tr key={name}>
               <td><b>{name}</b></td>
               {UNIT_LIST.map((u) => (
@@ -77,7 +78,9 @@ export function FarmAssistant({ village, villages, reports = [], home, onAttack,
   const [settings, setSettings] = useState(() => loadSettings(worldId));
   const [hidden, setHidden] = useState(() => loadHidden(worldId));
   const [sending, setSending] = useState(null); // "<villageId><template>" while the command is on its way
-  const [sent, setSent] = useState({}); // villageId -> template it was last sent with (this visit)
+  // "<from>:<to>" -> {name, after}: the template just sent, shown until its command is on its way or reported
+  // (`after`: the newest report id at sending; report ids only grow, so no clocks need to agree)
+  const [sent, setSent] = useState({});
   const [revision, setRevision] = useState(0); // bumped when the server's copy replaced ours, to rebuild the editor
   useEffect(
     () =>
@@ -102,6 +105,15 @@ export function FarmAssistant({ village, villages, reports = [], home, onAttack,
     }
     return out;
   }, [village]);
+  // the newest of the player's reports about each village (by id)
+  const reportedId = useMemo(() => {
+    const out = new Map();
+    for (const r of reports) {
+      if (!isBattle(r) || r.defenderView || r.defenderVillageId == null) continue;
+      out.set(r.defenderVillageId, Math.max(out.get(r.defenderVillageId) ?? 0, r.id ?? 0));
+    }
+    return out;
+  }, [reports]);
 
   const changeSettings = (patch) => {
     const next = { ...settings, ...patch };
@@ -118,21 +130,24 @@ export function FarmAssistant({ village, villages, reports = [], home, onAttack,
   };
 
   const farm = async (target, name) => {
+    const after = reports.reduce((m, r) => Math.max(m, r.id ?? 0), 0);
     setSending(target.id + name);
     const ok = await onAttack(target.id, toBackendUnits(templates[name]));
     setSending(null);
     if (ok) {
       pushRecent(worldId, target.id, true);
-      setSent((s) => ({ ...s, [target.id]: name }));
+      setSent((s) => ({ ...s, [village.id + ":" + target.id]: { name, after } }));
     }
   };
 
   const shown = targets.slice(0, MAX_ROWS);
+  // only the templates that have troops get a button in the list
+  const inUse = TEMPLATE_KEYS.filter((name) => Object.keys(templates[name]).length > 0);
   return (
     <>
       <h3>Farm Assistant</h3>
       <p>
-        Set up to three premade armies and send one to a village with a single click. Barbarian villages are listed
+        Set up premade armies (a new one appears once the last has troops) and send one to a village with a single click. Barbarian villages are listed
         nearest first, with what your last attack there found. Put nobles in a template to conquer with it.
       </p>
       <TemplateEditor key={revision} templates={templates} home={home} onSave={saveAll} />
@@ -176,6 +191,7 @@ export function FarmAssistant({ village, villages, reports = [], home, onAttack,
             <th />
             <th>Last attack</th>
             <th>Haul</th>
+            <th title="What the latest scouting saw, minus the hiding place">Resources</th>
             <th>Wall</th>
             <th>Village</th>
             <th>Points</th>
@@ -186,12 +202,15 @@ export function FarmAssistant({ village, villages, reports = [], home, onAttack,
           {shown.map((t) => {
             const h = history.get(t.id);
             const battle = h?.battle;
+            const loot = plunderable(h);
             const arrives = enRoute.get(t.id);
+            const mark = sent[village.id + ":" + t.id];
+            const justSent = mark && !arrives && !((reportedId.get(t.id) ?? 0) > mark.after);
             return (
               <tr key={t.id}>
                 <td>
                   {battle ? (
-                    <a href="#" onClick={(e) => go(e, "report:all:" + battle.report.id)}>
+                    <a href={hashOf("report:all:" + battle.report.id)} onClick={(e) => go(e, "report:all:" + battle.report.id)}>
                       <img src={`/graphic/dots/${reportDot(battle.report)}.png`} alt="" />
                     </a>
                   ) : (
@@ -207,17 +226,28 @@ export function FarmAssistant({ village, villages, reports = [], home, onAttack,
                     </>
                   )}
                 </td>
+                <td className="nowrap">
+                  {loot && (
+                    <span className={loot.stale ? "grey" : undefined}
+                      title={`Scouted ${ago(loot.at, now)}${loot.hideKnown ? ", hiding place subtracted" : " (hiding place unknown)"}${loot.stale ? "; attacked since, so less is left" : ""}`}>
+                      {[["wood", loot.wood], ["stone", loot.clay], ["iron", loot.iron]].map(([k, n]) => (
+                        <span key={k} style={{ marginRight: 4 }}><span className={`icon header ${k}`} /> {n}</span>
+                      ))}
+                    </span>
+                  )}
+                </td>
                 <td>{h?.wall ?? "?"}</td>
                 <td className="nowrap">
-                  <a href="#" onClick={(e) => go(e, "info_village:" + t.id)}>{t.name} ({t.x}|{t.y})</a>
+                  <a href={hashOf("info_village:" + t.id)} onClick={(e) => go(e, "info_village:" + t.id)}>{t.name} ({t.x}|{t.y})</a>
                   {t.ownerNpc && <span className="grey"> {t.ownerName}</span>}
                 </td>
                 <td>{t.points}</td>
                 <td>{t.distance.toFixed(1)}</td>
                 <td className="nowrap">
-                  {TEMPLATE_KEYS.map((name) => {
+                  {inUse.length === 0 && <span className="grey">Set up a template above</span>}
+                  {inUse.map((name) => {
                     const problem = templateProblem(templates[name], home);
-                    const secs = problem ? null : travelSeconds(village, t, Object.keys(templates[name]), village.worldSpeed);
+                    const secs = problem ? null : travelSeconds(village, t, Object.keys(templates[name]), village.travelSpeed);
                     return (
                       <input key={name} type="button" className="btn" value={name}
                         style={{ marginRight: 3, opacity: problem ? 0.4 : 1 }}
@@ -226,7 +256,7 @@ export function FarmAssistant({ village, villages, reports = [], home, onAttack,
                         onClick={() => farm(t, name)} />
                     );
                   })}
-                  {sent[t.id] && !arrives && <span className="grey"> sent ({sent[t.id]})</span>}
+                  {justSent && <span className="grey"> sent ({mark.name})</span>}
                   {arrives && (
                     <span title="An attack is on its way">
                       {" "}<img src="/graphic/command/attack.png" alt="" /> <Timer target={arrives} />
@@ -234,7 +264,7 @@ export function FarmAssistant({ village, villages, reports = [], home, onAttack,
                   )}
                 </td>
                 <td className="nowrap">
-                  <a href="#" title="Give commands at the rally point" onClick={(e) => go(e, "place:" + t.id)}>Rally point</a>
+                  <a href={hashOf("place:" + t.id)} title="Give commands at the rally point" onClick={(e) => go(e, "place:" + t.id)}>Rally point</a>
                   {" "}
                   <a href="#" title="Hide this village" onClick={(e) => { e.preventDefault(); setHiddenIds([...hidden, t.id]); }}>
                     <img src="/graphic/delete_small.png" alt="Hide" />
@@ -244,7 +274,7 @@ export function FarmAssistant({ village, villages, reports = [], home, onAttack,
             );
           })}
           {shown.length === 0 && (
-            <tr><td colSpan={9}>No villages match the filters.</td></tr>
+            <tr><td colSpan={10}>No villages match the filters.</td></tr>
           )}
         </tbody>
       </table>

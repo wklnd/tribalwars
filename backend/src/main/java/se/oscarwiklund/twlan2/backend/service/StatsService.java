@@ -39,6 +39,8 @@ public class StatsService {
         this.accounts = accounts;
     }
 
+    // Without the game lock: it only reads the game and writes its own snapshot rows, and it takes many seconds with
+    // hundreds of NPC accounts, which held up every request.
     @Scheduled(fixedDelayString = "${game.stats-snapshot-ms:300000}", initialDelay = 20000)
     @Transactional
     public void snapshotAll() {

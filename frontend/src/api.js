@@ -1,3 +1,5 @@
+import { takeVillageParam } from "./lib/nav";
+
 const BASE = "/api";
 const WORLD_KEY = "twlan_world";
 
@@ -57,6 +59,11 @@ function loadVillageId() {
   }
 }
 loadVillageId();
+// a link opened in a new tab (`?village=<id>#screen`) plays that village; the backend ignores it if it isn't one's own
+{
+  const fromLink = takeVillageParam();
+  if (fromLink) setVillageId(fromLink);
+}
 
 export function getVillageId() {
   return villageId;
@@ -108,31 +115,43 @@ export const api = {
   createWorld: (name, speed) => request("/worlds", { method: "POST", body: JSON.stringify({ name, speed }) }),
   getVillage: () => request("/village"),
   getVillages: () => request("/villages"),
+  getVillageOverview: () => request("/overview/villages"),
   getReports: () => request("/reports"),
+  deleteReports: (ids) => request("/reports/delete", { method: "POST", body: JSON.stringify({ ids }) }),
   renameVillage: (name) => request("/village/name", { method: "PUT", body: JSON.stringify({ name }) }),
   build: (type) => request("/village/build", { method: "POST", body: JSON.stringify({ type }) }),
+  demolish: (type) => request("/village/demolish", { method: "POST", body: JSON.stringify({ type }) }),
   finishBuild: (id) => request("/village/build/" + id + "/finish", { method: "POST" }),
   research: (type) => request("/village/research", { method: "POST", body: JSON.stringify({ type }) }),
   cancelResearch: (id) => request("/village/research/" + id, { method: "DELETE" }),
   mintCoin: (count = 1, villageId = null) => request("/village/coin", { method: "POST", body: JSON.stringify({ count, villageId }) }),
   cancelBuild: (id) => request("/village/build/" + id, { method: "DELETE" }),
+  moveBuild: (id, position) => request("/village/build/" + id + "/move", { method: "POST", body: JSON.stringify({ position }) }),
   train: (type, count) => request("/village/train", { method: "POST", body: JSON.stringify({ type, count }) }),
   decommission: (type, count) => request("/village/decommission", { method: "POST", body: JSON.stringify({ type, count }) }),
   player: (name) => request("/players/" + encodeURIComponent(name)),
+  // #118: war on an NPC (and its tribe); peace only after the world's warPeaceHours (409 with peaceFrom before)
+  declareWar: (name) => request("/players/" + encodeURIComponent(name) + "/war", { method: "POST" }),
+  makePeace: (name) => request("/players/" + encodeURIComponent(name) + "/war", { method: "DELETE" }),
   playerStats: (name, range) => request("/players/" + encodeURIComponent(name) + "/stats?range=" + range),
   editProfile: (body) => request("/profile", { method: "PUT", body: JSON.stringify(body) }),
   achievements: () => request("/achievements"),
   unseenAchievements: () => request("/achievements/unseen", { method: "POST" }),
   achievementRanking: () => request("/achievements/ranking"),
   cancelTrain: (id) => request("/village/train/" + id, { method: "DELETE" }),
+  moveTrain: (id, position) => request("/village/train/" + id + "/move", { method: "POST", body: JSON.stringify({ position }) }),
   renamePaladin: (name) => request("/village/paladin-name", { method: "PUT", body: JSON.stringify({ name }) }),
-  support: (targetVillageId, units) =>
-    request("/village/support", { method: "POST", body: JSON.stringify({ targetVillageId, units }) }),
+  support: (targetVillageId, units, label) =>
+    request("/village/support", { method: "POST", body: JSON.stringify({ targetVillageId, units, label }) }),
   withdrawSupport: (armyId, units) =>
     request("/village/support/withdraw", { method: "POST", body: JSON.stringify({ armyId, units }) }),
+  renameCommand: (movementId, incoming, label) =>
+    request("/village/command/rename", { method: "POST", body: JSON.stringify({ movementId, incoming, label }) }),
+  cancelCommand: (movementId) => request("/village/command/cancel", { method: "POST", body: JSON.stringify({ movementId }) }),
   sendBackSupport: (armyId) => request("/village/support/sendback", { method: "POST", body: JSON.stringify({ armyId }) }),
-  attack: (targetVillageId, units) =>
-    request("/village/attack", { method: "POST", body: JSON.stringify({ targetVillageId, units }) }),
+  // catapultTarget: backend BuildingType the catapults aim at (undefined = random)
+  attack: (targetVillageId, units, catapultTarget, label) =>
+    request("/village/attack", { method: "POST", body: JSON.stringify({ targetVillageId, units, catapultTarget, label }) }),
 
   // ---- tribes (every action answers with the viewer's fresh tribe state)
   farm: () => request("/farm"),
@@ -173,6 +192,15 @@ export const api = {
   renameGroup: (id, name) => request("/groups/" + id, { method: "PUT", body: JSON.stringify({ name }) }),
   deleteGroup: (id) => request("/groups/" + id, { method: "DELETE" }),
   assignGroups: (villageId, groupIds) => request("/groups/village/" + villageId, { method: "PUT", body: JSON.stringify({ groupIds }) }),
+  villageNote: () => request("/village/note"),
+  saveVillageNote: (text) => request("/village/note", { method: "PUT", body: JSON.stringify({ text }) }),
+  // map groups (#119): coloured players / tribes / villages on the map
+  mapGroups: () => request("/map/groups"),
+  createMapGroup: (name, color) => request("/map/groups", { method: "POST", body: JSON.stringify({ name, color }) }),
+  updateMapGroup: (id, changes) => request("/map/groups/" + id, { method: "PUT", body: JSON.stringify(changes) }),
+  deleteMapGroup: (id) => request("/map/groups/" + id, { method: "DELETE" }),
+  addMapGroupEntry: (id, kind, query) => request("/map/groups/" + id + "/entries", { method: "POST", body: JSON.stringify({ kind, query }) }),
+  removeMapGroupEntry: (id, entryId) => request("/map/groups/" + id + "/entries/" + entryId, { method: "DELETE" }),
 
   tribeWars: (own = false) => request("/tribes/wars" + (own ? "?own=true" : "")),
 

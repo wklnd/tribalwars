@@ -13,6 +13,8 @@ import { levelOf } from "../lib/data";
 import { PreErrorBox, Timer } from "../lib/ui";
 import { fmtOnTime, fmtBuildTime, villageDisplayName, hashParts } from "../lib/military";
 import { TargetField } from "./military/PlaceParts";
+import { pushRecent } from "../lib/targets";
+import { hashOf } from "../lib/nav";
 
 export const RESOURCES = [
   ["WOOD", "wood", "Wood", "wood"],
@@ -62,31 +64,46 @@ const Cargo = ({ wood, clay, iron }) => (
   </>
 );
 
-/** Merchants on the road (this village's and everybody's that are coming to it). */
-export function ShipmentsTable({ shipments, go, title = "Merchants on the way" }) {
-  if (!shipments?.length) return null;
+/** Merchants on the road. The market state lists those of all the player's villages in this world. With `villageId` (the
+    market pages) only that village's are shown, seen from it: its own merchants out and back, and others' coming to it
+    (a delivery from another of your villages included); the "available" count next to them is that village's too.
+    Without it (the villages overview) every shipment is listed with the own village it belongs to. */
+export function ShipmentsTable({ shipments, go, title = "Merchants on the way", villageId = null }) {
+  const rows = (shipments ?? [])
+    .map((s) => (villageId == null ? s : { ...s, outgoing: s.originVillageId === villageId }))
+    .filter((s) => villageId == null || ((s.originVillageId === villageId || s.targetVillageId === villageId) && (s.outgoing || !s.returning)));
+  if (!rows.length) return null;
+  const perVillage = villageId == null;
   return (
     <table className="vis" width="100%">
       <tbody>
         <tr>
-          <th colSpan="5">{title}</th>
+          <th colSpan={perVillage ? 6 : 5}>{title}</th>
         </tr>
         <tr>
+          {perVillage && <th>Own village</th>}
           <th>Village</th>
           <th>Cargo</th>
           <th>Merchants</th>
           <th>Arrival</th>
           <th>Arrival in</th>
         </tr>
-        {shipments.map((s) => {
+        {rows.map((s) => {
           const otherId = s.outgoing ? s.targetVillageId : s.originVillageId;
           const otherName = s.outgoing ? s.targetName : s.originName;
           const x = s.outgoing ? s.targetX : s.originX;
           const y = s.outgoing ? s.targetY : s.originY;
+          const own = s.outgoing ? { id: s.originVillageId, name: s.originName, x: s.originX, y: s.originY }
+            : { id: s.targetVillageId, name: s.targetName, x: s.targetX, y: s.targetY };
           return (
             <tr key={s.id}>
+              {perVillage && (
+                <td>
+                  <a href={hashOf("info_village:" + own.id)} onClick={(e) => go(e, "info_village:" + own.id)}>{`${own.name} (${own.x}|${own.y})`}</a>
+                </td>
+              )}
               <td>
-                <a href="#" onClick={(e) => go(e, "info_village:" + otherId)}>{`${s.outgoing ? (s.returning ? "Return from " : "To ") : "From "}${otherName} (${x}|${y})`}</a>
+                <a href={hashOf("info_village:" + otherId)} onClick={(e) => go(e, "info_village:" + otherId)}>{`${s.outgoing ? (s.returning ? "Return from " : "To ") : "From "}${otherName} (${x}|${y})`}</a>
               </td>
               <td><Cargo wood={s.wood} clay={s.clay} iron={s.iron} /></td>
               <td>{s.merchants}</td>
@@ -128,6 +145,16 @@ function SendMode({ village, villages, market, go, presetId }) {
     setAmounts({ ...amounts, [r]: String(Math.min(have[r], room)) });
   };
 
+  // the player's other villages in this world, by name, as a quicker way to pick the destination
+  const ownTargets = (village.myVillages ?? []).filter((v) => v.id !== village.id).sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+  const pickOwn = (id) => {
+    const v = ownTargets.find((x) => x.id === id);
+    if (!v) return;
+    setType("coord");
+    setText(`${v.x}|${v.y}`);
+    setTarget(villages.find((x) => x.id === id) ?? { id: v.id, name: v.name, x: v.x, y: v.y, ownerType: "PLAYER" });
+  };
+
   const check = (e) => {
     e.preventDefault();
     market.setError(null);
@@ -144,6 +171,7 @@ function SendMode({ village, villages, market, go, presetId }) {
   const send = async () => {
     const c = confirm;
     if (await act(() => api.marketSend(c.target.id, c.wood, c.clay, c.iron))) {
+      pushRecent(village.worldId, c.target.id, false, "market");
       setConfirm(null);
       setAmounts({ WOOD: "", CLAY: "", IRON: "" });
       setText("");
@@ -162,7 +190,7 @@ function SendMode({ village, villages, market, go, presetId }) {
           <tbody>
             <tr>
               <td>Target:</td>
-              <td><a href="#" onClick={(e) => go(e, "info_village:" + confirm.target.id)}>{villageDisplayName(confirm.target)}</a></td>
+              <td><a href={hashOf("info_village:" + confirm.target.id)} onClick={(e) => go(e, "info_village:" + confirm.target.id)}>{villageDisplayName(confirm.target)}</a></td>
             </tr>
             <tr>
               <td>Resources:</td>
@@ -183,7 +211,7 @@ function SendMode({ village, villages, market, go, presetId }) {
           </tbody>
         </table>
         <input type="submit" className="btn" value="OK" />{" "}
-        <a href="#" onClick={(e) => { e.preventDefault(); setConfirm(null); }}>Cancellation</a>
+        <a href="#" onClick={(e) => { e.preventDefault(); setConfirm(null); }}>Cancel</a>
       </form>
     );
   }
@@ -213,43 +241,135 @@ function SendMode({ village, villages, market, go, presetId }) {
           </tbody>
         </table>
         <div style={{ overflow: "hidden" }}>
-          <TargetField village={village} villages={villages.filter((v) => v.ownerType !== "BARBARIAN")} type={type} setType={setType} text={text} setText={setText} confirmed={target} setConfirmed={setTarget} />
+          <TargetField village={village} villages={villages.filter((v) => v.ownerType !== "BARBARIAN")} type={type} setType={setType} text={text} setText={setText} confirmed={target} setConfirmed={setTarget} history="market" />
         </div>
+        {ownTargets.length > 0 && (
+          <p>
+            <label>
+              Or one of your villages:{" "}
+              <select value={target && ownTargets.some((v) => v.id === target.id) ? target.id : ""} onChange={(e) => pickOwn(Number(e.target.value))}>
+                <option value="">select village</option>
+                {ownTargets.map((v) => (
+                  <option key={v.id} value={v.id}>{`${v.name} (${v.x}|${v.y})`}</option>
+                ))}
+              </select>
+            </label>
+          </p>
+        )}
         <p>
           <input type="submit" className="btn" value="OK" />
         </p>
       </form>
-      <ShipmentsTable shipments={state?.shipments} go={go} />
+      <ShipmentsTable shipments={state?.shipments} go={go} villageId={village.id} />
     </>
   );
 }
 
-function BuyMode({ market, go }) {
+/* The Buy page's filters and sort order, remembered per browser. sort: a column key, dir: 1 ascending / -1 descending. */
+const LS_BUY = "twlan2.market.buy";
+const BUY_DEFAULT = { offer: null, request: null, maxDistance: "", reachable: false, sort: "distance", dir: 1 };
+const loadBuy = () => {
+  try {
+    return { ...BUY_DEFAULT, ...JSON.parse(window.localStorage.getItem(LS_BUY) || "{}") };
+  } catch {
+    return BUY_DEFAULT;
+  }
+};
+// the value each sortable column sorts by; ratio is offered per requested, so more is better for the one accepting
+const SORT_KEYS = {
+  offer: (o) => o.sellAmount,
+  request: (o) => o.buyAmount,
+  ratio: (o) => o.ratio,
+  distance: (o) => o.distance,
+  remaining: (o) => o.remaining,
+};
+const FIRST_DIR = { offer: -1, request: 1, ratio: -1, distance: 1, remaining: -1 };
+
+// "All" or one resource, as a row of links (the chosen one bold)
+function ResPicker({ value, onChange }) {
+  const link = (r, label) => (
+    <a href="#" style={{ fontWeight: value === r ? "bold" : "normal", marginRight: 6, textDecoration: value === r ? "underline" : "none" }}
+      onClick={(e) => { e.preventDefault(); onChange(r); }}>
+      {label}
+    </a>
+  );
+  return (
+    <span className="nowrap">
+      {link(null, "All")}
+      {RESOURCES.map(([r]) => <span key={r}>{link(r, <ResIcon r={r} />)}</span>)}
+    </span>
+  );
+}
+
+function BuyMode({ village, market, go }) {
   const { state, act } = market;
   const [times, setTimes] = useState({});
-  const offers = state?.offers ?? [];
+  const [f, setF] = useState(loadBuy);
+  const update = (patch) => {
+    const next = { ...f, ...patch };
+    setF(next);
+    try {
+      window.localStorage.setItem(LS_BUY, JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+  };
   const merchants = state?.merchants ?? { available: 0, total: 0 };
+  const all = state?.offers ?? [];
+  const tooFarFor = (o) => o.maxDistance > 0 && o.distance > o.maxDistance;
+  const maxDist = parseInt(f.maxDistance, 10) || 0;
+  const key = SORT_KEYS[f.sort] ?? SORT_KEYS.distance;
+  const offers = all
+    .filter((o) => (!f.offer || o.sellResource === f.offer) && (!f.request || o.buyResource === f.request))
+    .filter((o) => !maxDist || o.distance <= maxDist)
+    .filter((o) => !f.reachable || (!tooFarFor(o) && o.merchantsNeeded <= merchants.available))
+    .sort((a, b) => (key(a) - key(b)) * f.dir || a.distance - b.distance);
+  const sortBy = (col) => update(f.sort === col ? { dir: -f.dir } : { sort: col, dir: FIRST_DIR[col] });
+  const head = (col, label) => (
+    <th className="nowrap">
+      <a href="#" onClick={(e) => { e.preventDefault(); sortBy(col); }}>{label}</a>
+      {f.sort === col && (f.dir > 0 ? " ▲" : " ▼")}
+    </th>
+  );
   return (
     <>
+      <table className="vis" style={{ marginBottom: 4 }}>
+        <tbody>
+          <tr>
+            <td>Offered:</td>
+            <td><ResPicker value={f.offer} onChange={(r) => update({ offer: r })} /></td>
+            <td>Requested:</td>
+            <td><ResPicker value={f.request} onChange={(r) => update({ request: r })} /></td>
+            <td className="nowrap">
+              Max. distance: <input type="text" size="3" value={f.maxDistance} onChange={(e) => update({ maxDistance: e.target.value.replace(/\D/g, "") })} /> fields
+            </td>
+            <td className="nowrap">
+              <label>
+                <input type="checkbox" checked={f.reachable} onChange={(e) => update({ reachable: e.target.checked })} /> Only offers I can accept
+              </label>
+            </td>
+          </tr>
+        </tbody>
+      </table>
       <table className="vis" width="100%">
         <tbody>
           <tr>
             <th>Village</th>
-            <th>Offer</th>
-            <th>Request</th>
-            <th>Ratio</th>
-            <th>Distance</th>
+            {head("offer", "Offer")}
+            {head("request", "Request")}
+            {head("ratio", "Ratio")}
+            {head("distance", "Distance")}
             <th>Merchants</th>
-            <th>Available</th>
+            {head("remaining", "Available")}
             <th>Accept</th>
           </tr>
           {offers.map((o) => {
             const n = Math.min(o.remaining, Math.max(1, parseInt(times[o.id], 10) || 1));
-            const tooFar = o.maxDistance > 0 && o.distance > o.maxDistance;
+            const tooFar = tooFarFor(o);
             return (
               <tr key={o.id}>
                 <td>
-                  <a href="#" onClick={(e) => go(e, "info_village:" + o.villageId)}>{`${o.villageName} (${o.x}|${o.y})`}</a>
+                  <a href={hashOf("info_village:" + o.villageId)} onClick={(e) => go(e, "info_village:" + o.villageId)}>{`${o.villageName} (${o.x}|${o.y})`}</a>
                   <br />
                   <span className="grey small">{o.owner ?? ""}</span>
                 </td>
@@ -274,13 +394,13 @@ function BuyMode({ market, go }) {
           })}
           {offers.length === 0 && (
             <tr>
-              <td colSpan="8">There are no offers at the moment.</td>
+              <td colSpan="8">{all.length === 0 ? "There are no offers at the moment." : `None of the ${all.length} offers match the filter.`}</td>
             </tr>
           )}
         </tbody>
       </table>
       <p>Merchants: <b>{merchants.available}/{merchants.total}</b> — you pay the requested resource and your merchants bring the offered one back.</p>
-      <ShipmentsTable shipments={state?.shipments} go={go} />
+      <ShipmentsTable shipments={state?.shipments} go={go} villageId={village.id} />
     </>
   );
 }
@@ -348,7 +468,7 @@ function SellMode({ market, go }) {
           </tr>
           {own.map((o) => (
             <tr key={o.id}>
-              <td><a href="#" onClick={(e) => go(e, "info_village:" + o.villageId)}>{`${o.villageName} (${o.x}|${o.y})`}</a></td>
+              <td><a href={hashOf("info_village:" + o.villageId)} onClick={(e) => go(e, "info_village:" + o.villageId)}>{`${o.villageName} (${o.x}|${o.y})`}</a></td>
               <td className="nowrap"><ResIcon r={o.sellResource} /> {fmt(o.sellAmount)}</td>
               <td className="nowrap"><ResIcon r={o.buyResource} /> {fmt(o.buyAmount)}</td>
               <td>{o.remaining}×</td>
@@ -402,7 +522,7 @@ export function MarketScreen({ village, villages = [], go }) {
               <tr>
                 {MODES.map(([m, label]) => (
                   <td key={m} className={mode === m ? "selected" : undefined} style={{ minWidth: 80 }}>
-                    <a href="#" onClick={(e) => go(e, "market:" + m)}>{label}</a>
+                    <a href={hashOf("market:" + m)} onClick={(e) => go(e, "market:" + m)}>{label}</a>
                   </td>
                 ))}
               </tr>
@@ -410,10 +530,10 @@ export function MarketScreen({ village, villages = [], go }) {
           </table>
           <br />
           {mode === "send" && <SendMode key={presetId ?? "none"} village={village} villages={villages} market={market} go={go} presetId={presetId} />}
-          {mode === "other_offer" && <BuyMode market={market} go={go} />}
+          {mode === "other_offer" && <BuyMode village={village} market={market} go={go} />}
           {mode === "own_offer" && <SellMode market={market} go={go} />}
-          {mode === "traders" && <ShipmentsTable shipments={market.state?.shipments} go={go} title="Transports" />}
-          {mode === "traders" && market.state && market.state.shipments.length === 0 && <p>No merchants are on the road.</p>}
+          {mode === "traders" && <ShipmentsTable shipments={market.state?.shipments} go={go} title="Transports" villageId={village.id} />}
+          {mode === "traders" && market.state && !market.state.shipments.some((s) => s.originVillageId === village.id || (s.targetVillageId === village.id && !s.returning)) && <p>No merchants are on the road.</p>}
         </>
       )}
     </>

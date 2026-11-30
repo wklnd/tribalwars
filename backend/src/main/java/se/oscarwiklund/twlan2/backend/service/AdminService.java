@@ -47,6 +47,8 @@ public class AdminService {
     private final TribeService tribes;
     private final SupportService support;
     private final GroupService groups;
+    private final MapGroupService mapGroups;
+    private final VillageNoteService villageNotes;
     private final MarketService market;
     private final MailService mail;
     private final NpcProfiles npcProfiles;
@@ -54,6 +56,7 @@ public class AdminService {
     private final se.oscarwiklund.twlan2.backend.service.npc.NpcIntelService npcIntel;
     private final ResearchService research;
     private final VictoryService victoryService;
+    private final PlayerWarService playerWars;
 
     public AdminService(WorldRepository worlds, VillageRepository villages, AccountRepository accounts,
                         AuthSessionRepository sessions, BuildingRepository buildings, BuildQueueItemRepository buildQueue,
@@ -61,14 +64,18 @@ public class AdminService {
                         CombatReportRepository reports, WorldService worldService, VillageService villageService,
                         JdbcTemplate jdbc, AchievementService achievements, StatsService stats,
                         NobleService nobles, FarmService farm, ResearchService research, TribeService tribes, SupportService support, GroupService groups, MarketService market, MailService mail, NpcProfiles npcProfiles, NpcLogService npcLog,
-                        se.oscarwiklund.twlan2.backend.service.npc.NpcIntelService npcIntel, VictoryService victoryService) {
+                        se.oscarwiklund.twlan2.backend.service.npc.NpcIntelService npcIntel, VictoryService victoryService, PlayerWarService playerWars,
+                        MapGroupService mapGroups, VillageNoteService villageNotes) {
         this.victoryService = victoryService;
+        this.playerWars = playerWars;
         this.npcIntel = npcIntel;
         this.npcProfiles = npcProfiles;
         this.npcLog = npcLog;
         this.market = market;
         this.mail = mail;
         this.groups = groups;
+        this.mapGroups = mapGroups;
+        this.villageNotes = villageNotes;
         this.support = support;
         this.tribes = tribes;
         this.research = research;
@@ -208,9 +215,12 @@ public class AdminService {
         World w = world(id);
         tribes.deleteWorldData(w.getId());
         groups.deleteWorldData(w.getId());
+        mapGroups.deleteWorldData(w.getId());
+        villageNotes.deleteWorldData(w.getId());
         mail.deleteWorldData(w.getId());
         npcLog.deleteWorldData(w.getId());
         npcIntel.deleteWorldData(w.getId());
+        playerWars.deleteWorldData(w.getId());
         for (Village v : villages.findByWorld(w)) deleteVillageData(v);
         reports.deleteAll(reports.findByWorldIdOrderByOccurredAtDesc(w.getId()));
         // NPC accounts that only lived in this world go with it
@@ -303,6 +313,8 @@ public class AdminService {
                 owned.forEach(v -> { v.setOwner(target); villages.save(v); });
             }
             case "barbarian" -> owned.forEach(v -> {
+                market.dropVillage(v.getId());
+                support.villageAbandoned(v);
                 v.setOwner(null);
                 v.setOwnerType(OwnerType.BARBARIAN);
                 v.setName("Abandoned Camp");
@@ -310,7 +322,10 @@ public class AdminService {
             });
             default -> throw new IllegalArgumentException("Unknown village handling: " + handling);
         }
-        if (villages.findByWorldAndOwner(w, account).isEmpty()) tribes.leaveWorld(account, w);
+        if (villages.findByWorldAndOwner(w, account).isEmpty()) {
+            tribes.leaveWorld(account, w);
+            playerWars.leaveWorld(w.getId(), account.getId());
+        }
         if (account.isNpc() && villages.findByOwner(account).isEmpty()) { npcProfiles.deleteAccountData(account.getId()); npcLog.deleteAccountData(account.getId()); npcIntel.deleteAccountData(account.getId()); accounts.delete(account); }
         return new RemovePlayerResult(owned.size());
     }
@@ -532,7 +547,7 @@ public class AdminService {
                 nb.setType(q.getType());
                 return nb;
             });
-            row.setLevel(Math.max(row.getLevel(), q.getTargetLevel()));
+            row.setLevel(q.isDemolish() ? Math.min(row.getLevel(), q.getTargetLevel()) : Math.max(row.getLevel(), q.getTargetLevel()));
             buildings.save(row);
             buildQueue.delete(q);
             builds++;
@@ -623,6 +638,8 @@ public class AdminService {
         if (a.getId().equals(actor.getId())) throw new IllegalArgumentException("You cannot delete your own account");
         tribes.deleteAccountData(a);
         groups.deleteAccountData(a.getId());
+        mapGroups.deleteAccountData(a.getId());
+        villageNotes.deleteAccountData(a.getId());
         mail.deleteAccountData(a.getId());
         villages.findByOwner(a).forEach(this::deleteVillageData);
         sessions.deleteByAccountId(a.getId());
@@ -633,6 +650,7 @@ public class AdminService {
         npcProfiles.deleteAccountData(a.getId());
         npcLog.deleteAccountData(a.getId());
         npcIntel.deleteAccountData(a.getId());
+        playerWars.deleteAccountData(a.getId());
         accounts.delete(a);
     }
 

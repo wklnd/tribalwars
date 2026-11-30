@@ -160,8 +160,8 @@ export const ORDER = ["main", "barracks", "stable", "garage", "snob", "smith", "
 
 export const ID_BY_TYPE = Object.fromEntries(ORDER.filter((id) => B[id].type).map((id) => [B[id].type, id]));
 
-/* Screens that the original renders as the "page couldn't be found" box. */
-export const MISSING_CLASS = { farm: "Farm", market: "Market", church: "Church", watchtower: "Watchtower" };
+/* Screens that the original renders as the "page couldn't be found" box (the farm has a page here: FarmBody). */
+export const MISSING_CLASS = { market: "Market", church: "Church", watchtower: "Watchtower" };
 
 /* Accepts a backend type ("HEADQUARTERS") or an original screen id ("main"). */
 export function resolveId(t) {
@@ -174,7 +174,7 @@ export function resolveId(t) {
 
 /* App routing key for a building. */
 export function screenKey(id, level) {
-  if (MISSING_CLASS[id]) return id === "farm" ? "building:FARM" : id;
+  if (MISSING_CLASS[id]) return id;
   if (id === "place") return "place";
   // the original's screen=barracks|stable|garage is the recruitment screen once the building exists
   if ((id === "barracks" || id === "stable" || id === "garage") && level > 0) return id;
@@ -190,7 +190,13 @@ export function levelOfId(village, id) {
 
 export function queuedOfId(village, id) {
   const t = B[id]?.type;
-  return t ? (village.buildQueue ?? []).filter((q) => q.type === t).length : 0;
+  return t ? (village.buildQueue ?? []).filter((q) => q.type === t && !q.demolish).length : 0;
+}
+
+/* Queued demolitions of `id` (they take its level down one at a time). */
+export function demolitionsOfId(village, id) {
+  const t = B[id]?.type;
+  return t ? (village.buildQueue ?? []).filter((q) => q.type === t && q.demolish).length : 0;
 }
 
 export function tierFor(id, level) {
@@ -267,8 +273,8 @@ export function formatWhen(ms) {
   const today = new Date();
   const tomorrow = new Date(today);
   tomorrow.setDate(today.getDate() + 1);
-  if (today.getDate() === d.getDate()) return `today at ${time}`;
-  if (tomorrow.getDate() === d.getDate()) return `tomorrow at ${time}`;
+  if (today.toDateString() === d.toDateString()) return `today at ${time}`; // whole date: the 24th of next month is not "today"
+  if (tomorrow.toDateString() === d.toDateString()) return `tomorrow at ${time}`;
   return `on ${p(d.getDate())}.${p(d.getMonth() + 1)}. at ${time}`;
 }
 
@@ -277,7 +283,10 @@ export function buildState(village, id, info, live) {
   const b = B[id];
   // Buildings the backend does not model look buildable; clicking answers with the original's server error.
   if (!b.type) return { ok: true };
-  if (info.pop > village.populationCapacity - village.populationUsed) return { ok: false, text: "Farm too small" };
+  // the server also keeps free the farm space of the orders already in the build queue
+  const reserved = (village.buildQueue ?? []).reduce((sum, q) => sum + (q.popIncrease ?? 0), 0);
+  // a level that takes no farm space (farm, warehouse) stays buildable with the village over its limit, like on the server
+  if (info.pop > 0 && info.pop > village.populationCapacity - village.populationUsed - reserved) return { ok: false, text: "Farm too small" };
   const enough = live.wood >= info.wood && live.stone >= info.stone && live.iron >= info.iron;
   if (enough) return { ok: true };
   const cap = village.warehouseCapacity;
@@ -336,15 +345,16 @@ export function confirmBox(message, onConfirm) {
   };
   const onKey = (e) => e.key === "Escape" && close();
   add("Confirm", "evt-confirm-btn btn-confirm-yes", onConfirm);
-  add("Cancellation", "evt-cancel-btn btn-confirm-no", () => {});
+  add("Cancel", "evt-cancel-btn btn-confirm-no", () => {});
   document.addEventListener("keydown", onKey);
   document.body.appendChild(fader);
   buttons.firstChild.focus();
 }
 
-/* Wall stats (world basicDefense 20; +3.7% troop strength per level, classic TW formula). */
-export function wallStats(level) {
-  return { basic: 20 * level, bonus: Math.round((Math.pow(1.037, level) - 1) * 100) };
+/* Wall stats as the battle counts them (BattleCalculator): the world's flat basic defence, whatever the level,
+   and +3.7% troop strength per level (classic TW formula). */
+export function wallStats(level, basicDefense = 20) {
+  return { basic: Math.round(basicDefense), bonus: Math.round((Math.pow(1.037, level) - 1) * 100) };
 }
 
 /* Hiding place capacity at a level (world config: 150 * 1.3335^(level-1)). */
@@ -354,6 +364,8 @@ export const hideCapacity = (level) => Math.round(150 * Math.pow(1.333500530983,
 export const pitProduction = (level) => (level <= 0 ? 5 : Math.round(30 * Math.pow(1.1631180425543, level - 1)));
 
 /* Warehouse capacity at a level (backend curve). */
+// BuildingType.farmCapacity
+export const farmCapacityAt = (level) => Math.round(240 * Math.pow(1.1721022975335, Math.max(level, 1) - 1));
 export const warehouseCapacityAt = (level) => Math.round(1000 * Math.pow(1.2294934136946, Math.max(level, 1) - 1));
 
 /* ------------------------------------------------------------------------------------------
@@ -411,6 +423,9 @@ export const KNIGHT = { name: "Paladin", wood: 20, stone: 20, iron: 20, pop: 10,
 /* ---- Academy (world noblemanSystem "coins") ---- */
 /* Cost of one gold coin (world noblemanRes) and of the nobleman unit (units.json). */
 export const COIN_COST = { wood: 28000, stone: 30000, iron: 25000 };
+/* What a coin costs on this world (world settings coinWood/Clay/Iron, sent with village.nobles); the default above otherwise. */
+export const coinCost = (village) =>
+  village.nobles ? { wood: village.nobles.costWood, stone: village.nobles.costClay, iron: village.nobles.costIron } : COIN_COST;
 export const SNOB_UNIT = { population: 100, wood: 40000, stone: 50000, iron: 50000, time: 18000 };
 /* Recruit time of a unit at its building level: units.json time * 0.48 / 1.06^level (seen in the original's unit popup data). */
 export const nobleRecruitSeconds = (time, level) => Math.round((time * 0.48) / Math.pow(1.06, level));

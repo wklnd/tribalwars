@@ -81,7 +81,8 @@ class BattleCalculatorTest {
     void moraleCurve() {
         assertEquals(1, BattleCalculator.morale(1000, 1000), 1e-9);
         assertEquals(1, BattleCalculator.morale(1000, 5000), 1e-9);
-        assertEquals(0.65, BattleCalculator.morale(1000, 500), 1e-9);
+        assertEquals(1, BattleCalculator.morale(1000, 500), 1e-9); // half the points: no penalty in the original
+        assertEquals(0.6, BattleCalculator.morale(1000, 100), 1e-9); // 3 * 0.1 + 0.3
         assertEquals(0.3, BattleCalculator.morale(1000, 0), 1e-9);
     }
 
@@ -94,6 +95,14 @@ class BattleCalculatorTest {
         int many = BattleCalculator.levelsDestroyed(200, 20);
         assertTrue(many > few && many <= 20);
         assertEquals(20, BattleCalculator.levelsDestroyed(100_000, 20));
+    }
+
+    @Test
+    void ramsLowerTheWallTheBattleIsFoughtAt() {
+        assertEquals(20, BattleCalculator.wallInBattle(0, 20));
+        assertEquals(20 - BattleCalculator.levelsDestroyed(50, 20), BattleCalculator.wallInBattle(100, 20));
+        assertTrue(BattleCalculator.wallInBattle(100, 20) > 20 - BattleCalculator.levelsDestroyed(100, 20)); // only half before
+        assertEquals(0, BattleCalculator.wallInBattle(100_000, 20));
     }
 
     @Test

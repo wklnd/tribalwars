@@ -4,7 +4,7 @@ import { api } from "../api";
 import { useLiveTopic, usePollMs } from "../lib/live";
 import { PLAYER_NAME, fmtDuration, villagePoints } from "../lib/data";
 import { loadSettings as loadFarmSettings, loadTemplates, templateProblem, toBackendUnits } from "../lib/farm";
-import { UNIT_BY_ID, travelSeconds, unitsAtHome } from "../lib/military";
+import { UNIT_BY_ID, morale, travelSeconds, unitsAtHome } from "../lib/military";
 import { pushRecent } from "../lib/targets";
 import {
   BIAS,
@@ -40,6 +40,7 @@ import { MiniMap } from "./map/MiniMap";
 import { ResizeHandle } from "./map/ResizeHandle";
 import { WorldMap } from "./map/WorldMap";
 import { useMover } from "./map/useMover";
+import { hashOf, newTabClick, villageHref } from "../lib/nav";
 
 /* World map (screen=map). Mirrors the original's markup (map_whole / map_wrap / map / minimap / map_config ...)
    and re-implements what js/map.js + js/twmap_drag.js do to it: drag scrolling with the "mover" overlay, tiles
@@ -94,8 +95,9 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
   const nav = useCallback(
     (e, target) => {
       if (go) return go(e, target);
+      if (newTabClick(e)) return;
       if (e) e.preventDefault();
-      window.location.hash = "#" + encodeURIComponent(target).replace(/%3A/g, ":");
+      window.location.hash = hashOf(target);
       window.location.reload();
     },
     [go]
@@ -115,15 +117,23 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
     return () => { alive = false; loadTribe.current = null; clearInterval(id); };
   }, [tribePollMs]);
 
+  /* ---- map groups (#119): the player's coloured players / tribes / villages ---- */
+  const [mapGroups, setMapGroups] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    api.mapGroups().then((g) => alive && setMapGroups(g)).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
   /* ---- world data (TWMap.villages / players) ---- */
   const infoJson = useMemo(() => {
     const list = villages.some((v) => v.id === village.id)
       ? villages
       : [...villages, { id: village.id, name: village.name, x: village.x, y: village.y, ownerType: "PLAYER" }];
     return JSON.stringify(
-      buildVillageInfos(list, village, PLAYER_NAME, villagePoints(village), village.outgoingMovements ?? [], village.incomingMovements ?? [], tribe)
+      buildVillageInfos(list, village, PLAYER_NAME, villagePoints(village), village.outgoingMovements ?? [], village.incomingMovements ?? [], tribe, mapGroups)
     );
-  }, [villages, village, tribe]);
+  }, [villages, village, tribe, mapGroups]);
   const infos = useMemo(() => JSON.parse(infoJson), [infoJson]);
   const vsig = useMemo(() => hashStr(infoJson), [infoJson]);
   const vmap = useMemo(() => new Map(infos.map((v) => [xyKey(v.x, v.y), v])), [infos]);
@@ -148,6 +158,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
   const [overVillage, setOverVillage] = useState(false);
   const [ctxEnabled, setCtxEnabledState] = useState(() => loadSetting("context", true));
   const [popupEnabled, setPopupEnabledState] = useState(() => loadSetting("popup", true));
+  const [moraleShown, setMoraleShownState] = useState(() => loadSetting("popup_moral", true));
   const [favorites, setFavorites] = useState(() => new Set(loadSetting("favorites", [])));
   const [worldOpen, setWorldOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -176,6 +187,14 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
     if (!v) hidePopup();
   };
 
+  const setMoraleShown = (v) => {
+    setMoraleShownState(v);
+    saveSetting("popup_moral", v);
+  };
+  // the popup's morale: what an attack from this player on another player's village would fight with
+  const myPoints = infos.find((v) => v.owner === 1)?.ownerPoints ?? 0;
+  const popupMorale = (v) => (moraleShown && village.moraleOn && v.owner === 2 ? morale(myPoints, v.ownerPoints) : null);
+
   const hidePopup = useCallback(() => setPopup((p) => (p && p.visible ? { ...p, visible: false } : p)), []);
 
   /** FreeMap.setPosPixel: moving the viewport hides the context menu. */
@@ -192,6 +211,14 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
   const focus = useCallback((x, y) => applyPos(focusPos(x, y, sizeRef.current)), [applyPos]);
   /** TWMap.focusUserSpecified (the original also flashes a beacon, which needs a container this page lacks). */
   const focusUser = useCallback((x, y) => focus(x, y), [focus]);
+
+  // switching villages keeps this screen mounted: centre on the new village like the original's reload (#79)
+  const shownVillage = useRef(village.id);
+  useEffect(() => {
+    if (shownVillage.current === village.id) return;
+    shownVillage.current = village.id;
+    focus(village.x, village.y);
+  }, [village.id, village.x, village.y, focus]);
 
   /** TWMap.resize: change the box size but keep the current centre. */
   const resizeMap = useCallback((newPx, center) => {
@@ -329,7 +356,16 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
     }
   };
 
+  // middle / ctrl-click on a village opens its info page in a new tab: the map's href follows the pressed tile
+  const onMapMouseDown = (e) => {
+    const [x, y] = tileAt(e);
+    const v = vmap.get(xyKey(x, y));
+    // no village there: no link either, so a middle-click on grass opens nothing
+    if (v) e.currentTarget.setAttribute("href", villageHref(village.id, `info_village:${v.id}`));
+    else e.currentTarget.removeAttribute("href");
+  };
   const onMapClick = (e) => {
+    if (newTabClick(e) && vmap.get(xyKey(...tileAt(e)))) return;
     e.preventDefault();
     if (mover.isDirty()) return;
     const [x, y] = tileAt(e);
@@ -397,11 +433,22 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
     const template = farm?.templates[name];
     if (!template || !ctx) return CTX_TITLES[id];
     const units = Object.entries(template).map(([u, n]) => `${n}x ${UNIT_BY_ID[u].name}`).join(", ");
-    return `Template ${name}: ${units} - arrives in ${fmtDuration(travelSeconds(village, ctx.village, Object.keys(template), village.worldSpeed) * 1000)}`;
+    return `Template ${name}: ${units} - arrives in ${fmtDuration(travelSeconds(village, ctx.village, Object.keys(template), village.travelSpeed) * 1000)}`;
   };
+  // the context-menu buttons that lead to a screen (the others act on the map)
+  const ctxTarget = (id, v) => ({
+    mp_att: `place:${v.id}`,
+    mp_res: "market",
+    mp_info: `info_village:${v.id}`,
+    mp_profile: v.ownerName ? "info_player:p_" + v.ownerName : "info_player",
+    mp_msg: v.ownerName ? "mail:new_" + v.ownerName : "mail",
+    mp_recruit: "train",
+    mp_overview: "overview",
+  })[id];
   const ctxClick = (id, v) => (e) => {
-    e.preventDefault();
     e.stopPropagation();
+    if (ctxTarget(id, v) && newTabClick(e)) return; // the href opens it in a new tab
+    e.preventDefault();
     switch (id) {
       case "mp_farm_a":
         return sendFarm(v, "A");
@@ -489,7 +536,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
       className="nowrap"
       style={{ position: "absolute", top: 0, left: 0, minWidth: 150, display: popup && popup.visible ? "block" : "none", zIndex: 19, direction: "ltr" }}
     >
-      {popup && <MapPopupContent village={popup.village} />}
+      {popup && <MapPopupContent village={popup.village} morale={popupMorale(popup.village)} />}
     </div>
   );
   const navCell = (dx, dy, img, style) => (
@@ -551,7 +598,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
                           {CTX_IDS.map((id) => (
                             <a
                               key={id}
-                              href="#"
+                              href={ctx && ctxTarget(id, ctx.village) ? villageHref(village.id, ctxTarget(id, ctx.village)) : "#"}
                               title={id.startsWith("mp_farm") ? farmTitle(id) : CTX_TITLES[id]}
                               id={id}
                               className="mp"
@@ -572,6 +619,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
                             id="map"
                             className="ui-resizable"
                             onClick={onMapClick}
+                            onMouseDown={onMapMouseDown}
                             onMouseMove={onMapMouseMove}
                             onMouseLeave={hidePopup}
                           >
@@ -641,7 +689,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
                 </table>
               </div>
               <br />
-              <MapLegend />
+              <MapLegend groups={mapGroups} onChange={setMapGroups} />
             </td>
             <td valign="top" className="map_topo" id="map_topo">
               <div id="minimap_whole" className="containerBorder">
@@ -673,6 +721,8 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
                 setCtxEnabled={setCtxEnabled}
                 popupEnabled={popupEnabled}
                 setPopupEnabled={setPopupEnabled}
+                moraleShown={moraleShown}
+                setMoraleShown={setMoraleShown}
                 onToggleWorld={() => setWorldOpen(!worldOpen)}
                 onFocusXY={focusUser}
                 onResizeMap={(n) => {

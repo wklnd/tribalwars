@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -104,7 +105,7 @@ public class TrainService {
         // the original's nobleman time: base * 0.48 / 1.06^academy level
         double speedFactor = paladin ? 1
                 : type == UnitType.SNOB ? 0.48 / Math.pow(1.06, buildingLevel)
-                : Math.max(0.1, 1 - (buildingLevel * 0.02)) * BonusType.recruitTimeFactor(village, building);
+                : recruitFactor(buildingLevel) * BonusType.recruitTimeFactor(village, building);
         long perUnitSeconds = settings.scaleSeconds(village, type.buildTimeSeconds * speedFactor);
 
         List<TrainQueueItem> queue = trainQueues.of(village, building);
@@ -124,6 +125,11 @@ public class TrainService {
         }
 
         return trainQueueItemRepository.save(item);
+    }
+
+    // The original's recruit time: base * 2/3 / 1.06^level of the barracks, stable or workshop.
+    public static double recruitFactor(int buildingLevel) {
+        return 2.0 / 3.0 / Math.pow(1.06, buildingLevel);
     }
 
     // No resource cost and no refund on cancel: the units are removed from the village's stock only once the
@@ -154,7 +160,7 @@ public class TrainService {
             throw new TrainException("Not enough " + type.displayName() + " at home to decommission");
         }
 
-        double speedFactor = Math.max(0.1, 1 - (buildingLevel * 0.02)) * BonusType.recruitTimeFactor(village, building);
+        double speedFactor = recruitFactor(buildingLevel) * BonusType.recruitTimeFactor(village, building);
         long perUnitSeconds = settings.scaleSeconds(village, type.buildTimeSeconds * speedFactor);
 
         List<TrainQueueItem> queue = trainQueues.of(village, building);
@@ -230,5 +236,25 @@ public class TrainService {
         trainQueueItemRepository.deleteByIdSafe(target.getId());
 
         trainQueues.resequence(village, Instant.now());
+    }
+
+    // Moves a waiting order to another place in its building's queue (the drag handle of the recruit queue); the
+    // order being recruited stays first.
+    @Transactional
+    public void move(Village village, Long itemId, int toPosition) {
+        TrainQueueItem item = trainQueueItemRepository.findByVillageOrderByPositionAsc(village).stream()
+                .filter(q -> q.getId().equals(itemId)).findFirst()
+                .orElseThrow(() -> new TrainException("No such recruitment order"));
+        List<TrainQueueItem> queue = new ArrayList<>(trainQueues.of(village, item.getType().recruitBuilding));
+        int first = queue.get(0).getStartedAt() != null ? 1 : 0;
+        if (queue.indexOf(item) < first) {
+            throw new TrainException("The order that is being recruited can't be moved");
+        }
+        queue.remove(item);
+        queue.add(Math.max(first, Math.min(queue.size(), toPosition)), item);
+        for (int i = 0; i < queue.size(); i++) {
+            queue.get(i).setPosition(i);
+            trainQueueItemRepository.save(queue.get(i));
+        }
     }
 }

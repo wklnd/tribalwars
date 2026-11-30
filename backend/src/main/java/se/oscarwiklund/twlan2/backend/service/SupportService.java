@@ -9,9 +9,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.*;
 
-// Support to a tribe-mate's village: the troops stay there (StationedTroops), defend it, and can be recalled by
-// their owner or sent back by the host. Leaving a tribe, conquering the host village or deleting a village sends the
-// troops home.
+// Support to another village (any village, barbarian ones included; on worlds with supportTargets = "tribe" only your own
+// and tribe-mates'): the troops stay there (StationedTroops), defend it, and can be recalled by their owner or sent back
+// by the host. Conquering the host village or deleting a village sends the troops home, and so does leaving a tribe on
+// tribe-only worlds.
 @Service
 public class SupportService {
 
@@ -22,9 +23,12 @@ public class SupportService {
     private final VillageRepository villages;
     private final AccountRepository accounts;
     private final WorldRepository worlds;
+    private final ReportService reports;
 
     public SupportService(StationedTroopsRepository stationed, MovementRepository movements, UnitStockRepository unitStock,
-                          GameSettings settings, VillageRepository villages, AccountRepository accounts, WorldRepository worlds) {
+                          GameSettings settings, VillageRepository villages, AccountRepository accounts, WorldRepository worlds,
+                          ReportService reports) {
+        this.reports = reports;
         this.stationed = stationed;
         this.movements = movements;
         this.unitStock = unitStock;
@@ -56,14 +60,18 @@ public class SupportService {
     public Movement withdraw(Account actor, Long armyId, Map<UnitType, Integer> units) {
         StationedTroops row = stationed.findById(armyId).orElseThrow(() -> new MovementService.MovementException("These troops are no longer there"));
         if (!isOwner(actor, row.getOriginVillage())) throw new MovementService.MovementException("These are not your troops");
-        return returnTroops(row, units);
+        Movement back = returnTroops(row, units);
+        reports.support(ReportService.SUPPORT_WITHDRAWN, back.getTargetVillage(), back.getOriginVillage(), back.getUnits());
+        return back;
     }
 
     @Transactional
     public Movement sendBack(Account actor, Long armyId) {
         StationedTroops row = stationed.findById(armyId).orElseThrow(() -> new MovementService.MovementException("These troops are no longer there"));
         if (!isOwner(actor, row.getHostVillage())) throw new MovementService.MovementException("These troops are not stationed in your village");
-        return returnTroops(row, null);
+        Movement back = returnTroops(row, null);
+        reports.support(ReportService.SUPPORT_SENT_BACK, back.getTargetVillage(), back.getOriginVillage(), back.getUnits());
+        return back;
     }
 
     private static boolean isOwner(Account account, Village village) {
@@ -147,6 +155,13 @@ public class SupportService {
         stationed.deleteAll(stationed.findByOriginVillage(village));
     }
 
+    // A village falling to the barbarians in place (abandoned, its player removed) is lost like a conquered one:
+    // its armies abroad go with it, guests go home (#130)
+    @Transactional
+    public void villageAbandoned(Village village) {
+        villageConquered(village);
+    }
+
     @Transactional
     public void deleteVillageData(Village village) {
         for (StationedTroops g : stationed.findByHostVillage(village)) returnTroops(g, null);
@@ -159,7 +174,7 @@ public class SupportService {
     public void onMembershipEnded(TribeService.MembershipEnded event) {
         Account account = accounts.findById(event.accountId()).orElse(null);
         World world = worlds.findById(event.worldId()).orElse(null);
-        if (account == null || world == null) return;
+        if (account == null || world == null || !MovementService.supportTribeOnly(world)) return;
         for (Village v : villages.findByWorldAndOwner(world, account)) {
             for (StationedTroops g : stationed.findByHostVillage(v)) {
                 if (!isOwner(account, g.getOriginVillage())) returnTroops(g, null);

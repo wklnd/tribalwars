@@ -2,6 +2,7 @@
 // and overview/{outgoing,incoming}Units.php; behaviour mirrors js/VillageTarget.js + game.js helpers.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { api } from "../../api";
 import { PLAYER_NAME, villagePoints } from "../../lib/data";
 import {
   PLACE_COLUMNS,
@@ -13,13 +14,24 @@ import {
   fmtBuildTime,
   fmtOnTime,
   navigateTo,
+  cancellableUntil,
+  useNowTick,
   villageDisplayName,
   TYPE_TO_ID,
   ID_TO_TYPE,
+  unitsAtHome,
+  morale,
+  isOutgoingCommand,
+  isOwnCommand,
 } from "../../lib/military";
+import { B, confirmBox } from "../../lib/buildings";
 import { Timer } from "../../lib/ui";
 import { favoriteIds, lastAttacked, recentTargets } from "../../lib/targets";
 import { simulate } from "./sim";
+import { clearSimPreset, peekSimPreset } from "../../lib/simPreset";
+import { templateCounts, useTroopTemplates } from "../../lib/troopTemplates";
+import { VillageContext } from "../VillageContext";
+import { hashOf } from "../../lib/nav";
 
 export const PLACE_MODES = [
   ["command", "Commands"],
@@ -54,7 +66,7 @@ export function PlaceHeader({ mode, navigate }) {
           <tr>
             {PLACE_MODES.map(([m, label]) => (
               <td key={m} className={mode === m ? "selected" : undefined} style={{ minWidth: 80 }}>
-                <a href="#" onClick={(e) => navigate(e, "place:" + m)}>
+                <a href={hashOf("place:" + m)} onClick={(e) => navigate(e, "place:" + m)}>
                   {label}
                 </a>
               </td>
@@ -67,38 +79,45 @@ export function PlaceHeader({ mode, navigate }) {
 }
 
 /* ---------------- troop movements (own / foreign commands) ---------------- */
-export function CommandTables({ village, villages, go }) {
-  const byName = (name) => {
-    const v = villages.find((x) => x.name === name);
-    return v ? villageDisplayName(v) : name;
-  };
-  const own = [...(village.outgoingMovements ?? []), ...(village.incomingMovements ?? [])].map((m) => ({
+export function CommandTables({ village, go, onCancel, onRename }) {
+  const now = useNowTick();
+  const all = [...(village.outgoingMovements ?? []), ...(village.incomingMovements ?? [])].map((m) => ({
     ...m,
-    ...commandInfo(m, byName),
+    ...commandInfo(m),
   })).sort((a, b) => new Date(a.arrivesAt) - new Date(b.arrivesAt));
-  if (own.length === 0) return null;
-  return (
-    <table className="vis" style={{ width: "100%" }}>
+  // own troops on the road and troops coming in from others are two tables (#84)
+  const own = all.filter(isOwnCommand);
+  const incoming = all.filter((m) => !isOwnCommand(m));
+  const cancellable = (m) => onCancel && cancellableUntil(m, now);
+  if (all.length === 0) return null;
+  const table = (title, rows, id) => (
+    <table className="vis" style={{ width: "100%" }} id={id}>
       <tbody>
         <tr>
           <th width="52%">
-            Own commands (<span className="command-list-count">{own.length}</span>)
+            {title} (<span className="command-list-count">{rows.length}</span>)
           </th>
           <th width="33%">Arrival</th>
           <th width="15%">Arrival in</th>
         </tr>
-        {own.map((m) => (
+        {rows.map((m) => (
           <tr key={m.icon + m.id}>
             <td>
               <img src={`/graphic/command/${m.icon}.png`} alt="" />{" "}
-              <span className="quickedit-out" data-id={m.id} data-ignore-icons="1">
-                <span className="quickedit-content">
-                  <a href="#" onClick={(e) => navigateTo(e, "info_command:" + m.id, go)}>
-                    <span className="quickedit-label">{m.label}</span>
-                  </a>{" "}
-                  <a className="rename-icon" href="#" title="rename" onClick={(e) => e.preventDefault()} />
-                </span>
-              </span>
+              <CommandName m={m} go={go} onRename={onRename} />
+              {cancellable(m) && (
+                <a
+                  className="float_right"
+                  href="#"
+                  title="The troops turn round and walk home as long as they have walked so far"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    confirmBox("Cancel this command? The troops turn round and come home.", () => onCancel(m.id));
+                  }}
+                >
+                  cancel
+                </a>
+              )}
             </td>
             <td>{fmtOnTime(m.arrivesAt)}</td>
             <td>
@@ -109,7 +128,66 @@ export function CommandTables({ village, villages, go }) {
       </tbody>
     </table>
   );
+  return (
+    <>
+      {own.length > 0 && table("Own commands", own, "commands_outgoings")}
+      {own.length > 0 && incoming.length > 0 && <br />}
+      {incoming.length > 0 && table("Incoming troops", incoming, "commands_incomings")}
+    </>
+  );
 }
+
+/* the command's name with the original's quickedit pencil: click it, type a name, Enter saves, Escape or an empty name
+   goes back (empty = the default name). Shared by the rally point and the village overview. */
+export function CommandName({ m, go, onRename }) {
+  const [draft, setDraft] = useState(null); // null = not editing
+  const save = async () => {
+    const label = draft.trim();
+    setDraft(null);
+    if (label !== (m.label ?? "")) await onRename(m.id, !isOutgoingCommand(m), label);
+  };
+  return (
+    <span className="quickedit-out" data-id={m.id} data-ignore-icons="1">
+      {draft == null ? (
+        <span className="quickedit-content">
+          <a href={hashOf("info_command:" + m.id)} onClick={(e) => navigateTo(e, "info_command:" + m.id, go)}>
+            <span className="quickedit-label">{m.label}</span>
+          </a>{" "}
+          {onRename && (
+            <a
+              className="rename-icon"
+              href="#"
+              title="Rename"
+              onClick={(e) => {
+                e.preventDefault();
+                setDraft(m.label ?? "");
+              }}
+            />
+          )}
+        </span>
+      ) : (
+        <span className="quickedit-edit">
+          <input
+            type="text"
+            className="command-rename"
+            maxLength={COMMAND_LABEL_MAX}
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                save();
+              } else if (e.key === "Escape") setDraft(null);
+            }}
+          />{" "}
+          <input type="button" className="btn" value="Rename" onClick={save} />
+        </span>
+      )}
+    </span>
+  );
+}
+const COMMAND_LABEL_MAX = 60; // MovementService.LABEL_MAX
 
 /* ---------------- target field (VillageTarget.js) ---------------- */
 const PLACEHOLDER = { coord: "123|456", village_name: "Village name", player_name: "Player name" };
@@ -141,8 +219,8 @@ function VillageItem({ v, village, from, onClick }) {
 }
 
 /* the "village_targets" popup (UI.AjaxPopup): the map's favorites or the recently used targets */
-function TargetsPopup({ kind, village, villages, rect, onPick, onClose }) {
-  const ids = kind === "favorites" ? favoriteIds() : recentTargets(village.worldId).map((e) => e.id);
+function TargetsPopup({ kind, history, village, villages, rect, onPick, onClose }) {
+  const ids = kind === "favorites" ? favoriteIds() : recentTargets(village.worldId, history).map((e) => e.id);
   const items = ids.map((id) => villages.find((v) => v.id === id)).filter(Boolean);
   return createPortal(
     <div className="popup_helper">
@@ -153,7 +231,7 @@ function TargetsPopup({ kind, village, villages, rect, onPick, onClose }) {
         </div>
         <div className="popup_content" style={{ maxHeight: 300, overflowY: "auto" }}>
           {items.length === 0 && (
-            <p className="grey">{kind === "favorites" ? "No favorites yet. Star villages on the map." : "You have not sent any troops yet."}</p>
+            <p className="grey">{kind === "favorites" ? "No favorites yet. Star villages on the map." : history === "market" ? "You have not sent any resources yet." : "You have not sent any troops yet."}</p>
           )}
           {items.map((v) => (
             <div key={v.id} className="target-select-autocomplete" style={{ position: "static", maxHeight: "none" }}>
@@ -167,7 +245,8 @@ function TargetsPopup({ kind, village, villages, rect, onPick, onClose }) {
   );
 }
 
-export function TargetField({ village, villages, type, setType, text, setText, confirmed, setConfirmed }) {
+/* `history` "market": the History popup lists where the market shipped to, and there is no "last attacked" button */
+export function TargetField({ village, villages, type, setType, text, setText, confirmed, setConfirmed, history }) {
   const boxRef = useRef(null);
   const [pos, setPos] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -289,7 +368,7 @@ export function TargetField({ village, villages, type, setType, text, setText, c
                 />
                 {confirmed && <VillageItem v={confirmed} village={village} from={village} onClick={(e) => { e.stopPropagation(); remove(); }} />}
               </div>
-              <a
+              {history !== "market" && <a
                 href="#"
                 className="target-quickbutton target-last-attacked"
                 title="Last attacked"
@@ -299,7 +378,7 @@ export function TargetField({ village, villages, type, setType, text, setText, c
                   const v = id != null && villages.find((x) => x.id === id);
                   if (v) confirm(v);
                 }}
-              />
+              />}
             </td>
           </tr>
           <tr>
@@ -317,6 +396,7 @@ export function TargetField({ village, villages, type, setType, text, setText, c
       {list && (
         <TargetsPopup
           kind={list.kind}
+          history={history}
           village={village}
           villages={villages}
           rect={list.rect}
@@ -350,9 +430,10 @@ export function TargetField({ village, villages, type, setType, text, setText, c
 }
 
 /* ---------------- command form (command.php) ---------------- */
-export function CommandForm({ village, home, counts, setCounts, popup, target, onSubmit, villages, go }) {
+export function CommandForm({ village, home, counts, setCounts, popup, target, onSubmit, onCancelCommand, onRenameCommand, go }) {
   const [selectAll, setSelectAll] = useState(false);
   const clicked = useRef("attack");
+  const [troopTemplates] = useTroopTemplates(village.worldId);
 
   const setUnit = (id, val) => setCounts({ ...counts, [id]: val });
   const insertUnit = (e, id, max) => {
@@ -470,10 +551,27 @@ export function CommandForm({ village, home, counts, setCounts, popup, target, o
       </form>
       <div className="vis float_left" ref={rawStyle("margin: 4px 0 0 10px; min-width: 125px;")}>
         <h4>
-          <a href="#" onClick={(e) => e.preventDefault()}>Troop template</a>
+          <a href={hashOf("place:templates")} id="templates_link" onClick={(e) => go(e, "place:templates")}>Troop template</a>
         </h4>
         <table className="vis" style={{ width: "100%" }}>
           <tbody>
+            {troopTemplates.map((t, i) => (
+              <tr key={t.name} className={i % 2 ? "row_b" : "row_a"}>
+                <td>
+                  <a
+                    href="#"
+                    className="troop_template"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setSelectAll(false);
+                      setCounts(templateCounts(t, home));
+                    }}
+                  >
+                    {t.name}
+                  </a>
+                </td>
+              </tr>
+            ))}
             <tr className="row_b">
               <td>
                 <a id="selectAllUnits" href="#" onClick={doSelectAll}>
@@ -502,13 +600,13 @@ export function CommandForm({ village, home, counts, setCounts, popup, target, o
       </div>
       {/* TODO */}
       <h3 style={{ clear: "both" }}>Troop Movements</h3>
-      <CommandTables village={village} villages={villages} go={go} />
+      <CommandTables village={village} go={go} onCancel={onCancelCommand} onRename={onRenameCommand} />
     </>
   );
 }
 
 /* ---------------- confirmation step (command_confirm.php) ---------------- */
-export function CommandConfirm({ target, units, isAttack, duration, now, busy, onSend, go }) {
+export function CommandConfirm({ target, units, isAttack, duration, morale = 100, now, busy, onSend, go }) {
   const attackName = isAttack ? `Confirm attack on ${target.name}` : `Confirm support for ${target.name}`;
   const capacity = UNIT_LIST.reduce((s, u) => s + (units[u.id] || 0) * u.carry, 0);
   const arrival = fmtOnTime(now + duration * 1000);
@@ -516,6 +614,17 @@ export function CommandConfirm({ target, units, isAttack, duration, now, busy, o
   const [name, setName] = useState(attackName);
   const [draft, setDraft] = useState("");
   const [sent, setSent] = useState(false);
+  const [aim, setAim] = useState(""); // the building the catapults aim at ("" = random), as on the original's confirm page
+  // #118: an attack on a computer player you are not at war with declares war on it (and its tribe) when it is sent
+  const [ownerProfile, setOwnerProfile] = useState(null);
+  const npcOwner = isAttack && target.ownerType === "PLAYER" && target.ownerNpc ? target.ownerName : null;
+  useEffect(() => {
+    if (!npcOwner) return undefined;
+    let alive = true;
+    api.player(npcOwner).then((p) => alive && setOwnerProfile({ owner: npcOwner, p })).catch(() => {});
+    return () => { alive = false; };
+  }, [npcOwner]);
+  const declares = ownerProfile && ownerProfile.owner === npcOwner && ownerProfile.p.canDeclareWar ? ownerProfile.p : null;
   const grouped = (n) => {
     const s = String(n);
     return s.length <= 3 ? [s] : [s.slice(0, -3), <span className="grey" key="g">.</span>, s.slice(-3)];
@@ -528,7 +637,7 @@ export function CommandConfirm({ target, units, isAttack, duration, now, busy, o
         e.preventDefault();
         if (sent) return;
         setSent(true);
-        onSend();
+        onSend(aim, name !== attackName ? name : null);
       }}
     >
       <input type="hidden" name={isAttack ? "attack" : "support"} value="true" readOnly />
@@ -554,13 +663,14 @@ export function CommandConfirm({ target, units, isAttack, duration, now, busy, o
                     setEditing(true);
                   }}
                 >
-                  <img alt="umbenennen" src="/graphic/rename.png?1" title="umbenennen" />
+                  <img alt="Rename" src="/graphic/rename.png?1" title="Rename" />
                 </a>
               </span>{" "}
               <span id="edit_name" style={{ display: editing ? "inline" : "none" }}>
                 <input
                   id="new_attack_name"
                   type="text"
+                  maxLength={COMMAND_LABEL_MAX}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -589,10 +699,10 @@ export function CommandConfirm({ target, units, isAttack, duration, now, busy, o
 
             <td>
               <span className="village_anchor contexted" data-id={target.id} data-player="0">
-                <a href="#" onClick={(e) => navigateTo(e, "info_village:" + target.id, go)}>
+                <a href={hashOf("info_village:" + target.id)} onClick={(e) => navigateTo(e, "info_village:" + target.id, go)}>
                   {`${target.name} (${target.x}|${target.y}) ${continentOf(target)}`}
                 </a>{" "}
-                <a className="ctx" href="#" onClick={(e) => e.preventDefault()} />
+                <VillageContext village={target} go={go} />
               </span>
             </td>
           </tr>
@@ -615,7 +725,27 @@ export function CommandConfirm({ target, units, isAttack, duration, now, busy, o
           {isAttack && (
             <tr>
               <td>Morale:</td>
-              <td style={{ fontWeight: "bold" }}>{"100%"}</td>
+              <td style={{ fontWeight: "bold" }}>{`${morale}%`}</td>
+            </tr>
+          )}
+
+          {isAttack && units.catapult > 0 && (
+            <tr>
+              <td className="nowrap">
+                <label htmlFor="building">Catapults aim at:</label>
+              </td>
+              <td>
+                <select id="building" name="building" value={aim} onChange={(e) => setAim(e.target.value)}>
+                  <option value="">Random building</option>
+                  {Object.values(B)
+                    .filter((b) => b.type)
+                    .map((b) => (
+                      <option key={b.type} value={b.type}>
+                        {b.name}
+                      </option>
+                    ))}
+                </select>
+              </td>
             </tr>
           )}
 
@@ -629,6 +759,11 @@ export function CommandConfirm({ target, units, isAttack, duration, now, busy, o
           )}
         </tbody>
       </table>
+      {declares && (
+        <p className="warn" style={{ fontWeight: "bold" }}>
+          Sending this attack declares war on {declares.name}{declares.tribeName ? ` (and its tribe ${declares.tribeName})` : ""}.
+        </p>
+      )}
       <br />
 
       <table className="vis">
@@ -671,8 +806,8 @@ export function CommandConfirm({ target, units, isAttack, duration, now, busy, o
 
 /* ---------------- troops mode (units.php) ---------------- */
 export function UnitsMode({ home, village, onWithdraw, onSendBack, go }) {
-  const guests = village.stationed ?? []; // troops of tribe-mates stationed here
-  const away = village.supporting ?? []; // our troops stationed in tribe-mates' villages
+  const guests = village.stationed ?? []; // support stationed here (tribe-mates or our own other villages)
+  const away = village.supporting ?? []; // our troops stationed in other villages (any village, barbarian ones too)
   const [pickGuests, setPickGuests] = useState({});
   const [pickAway, setPickAway] = useState({});
   const [some, setSome] = useState(null); // { id, counts } while choosing how many to withdraw
@@ -685,7 +820,7 @@ export function UnitsMode({ home, village, onWithdraw, onSendBack, go }) {
   );
   const armyUnits = (army) => Object.fromEntries(Object.entries(army.units).map(([type, n]) => [TYPE_TO_ID[type], n]));
   const villageLink = (a) => (
-    <a href="#" onClick={(e) => navigateTo(e, "map", go)}>
+    <a href={hashOf("map")} onClick={(e) => navigateTo(e, "map", go)}>
       {villageDisplayName({ name: a.villageName, x: a.x, y: a.y })}
     </a>
   );
@@ -822,7 +957,7 @@ export function UnitsMode({ home, village, onWithdraw, onSendBack, go }) {
                 ))}
                 <td>
                   <input className="btn" type="submit" value="Withdraw" />{" "}
-                  <a href="#" onClick={(e) => { e.preventDefault(); setSome(null); }}>Cancellation</a>
+                  <a href="#" onClick={(e) => { e.preventDefault(); setSome(null); }}>Cancel</a>
                 </td>
               </tr>
             </tbody>
@@ -846,10 +981,6 @@ const KNIGHT_ITEMS = [
   ["ram", "Carol's morning star"],
   ["catapult", "Aletheia's Bonfire"],
   ["snob", "Vasco's Scepter"],
-];
-const flagOptions = (word) => [
-  "None",
-  ...Array.from({ length: 9 }, (_, i) => `+${i + 2}% ${word}`),
 ];
 
 function SimResult({ result }) {
@@ -909,9 +1040,55 @@ function SimArmyRows({ label, army }) {
   );
 }
 
-export function SimMode({ popup }) {
-  const [f, setF] = useState({ moral: "100", luck: "0" });
-  const [result, setResult] = useState(null);
+// "» Morale calculation": the morale an attack fights with, from both players' points (BattleCalculator.morale)
+function MoraleCalc({ village, onUse }) {
+  const own = (village?.myVillages ?? []).reduce((sum, v) => sum + (v.points ?? 0), 0);
+  const [att, setAtt] = useState(String(own || ""));
+  const [def, setDef] = useState("");
+  if (village && !village.moraleOn) return <span id="morale_calc">Morale is off in this world: every attack fights at 100%.</span>;
+  const value = morale(Number(att) || 0, Number(def) || 0);
+  return (
+    <span id="morale_calc">
+      <label>
+        Your points <input id="morale_att_points" type="text" style={{ width: 60 }} value={att} onChange={(e) => setAtt(e.target.value)} />
+      </label>{" "}
+      <label>
+        Defender's points <input id="morale_def_points" type="text" style={{ width: 60 }} value={def} onChange={(e) => setDef(e.target.value)} />
+      </label>{" "}
+      = <b>{value}%</b>{" "}
+      <input type="button" className="btn" value="Use" onClick={() => onUse(String(value))} />
+    </span>
+  );
+}
+
+export function SimMode({ popup, village }) {
+  const run = (form) => {
+    const att = {};
+    const def = {};
+    for (const u of UNIT_LIST) {
+      att[u.id] = form["att_" + u.id];
+      def[u.id] = form["def_" + u.id];
+    }
+    return simulate({
+      att,
+      def,
+      wall: form.def_wall,
+      moral: form.moral,
+      luck: form.luck,
+      night: !!form.night,
+      beliefAtt: !!form.belief_att,
+      beliefDef: !!form.belief_def,
+      basicDefense: village?.basicDefense,
+      nightBonus: village?.nightBonus,
+      destroyBuildings: village?.destroyBuildings,
+    });
+  };
+  // a report's "» Insert troops into the simulator" leaves the battle here (lib/simPreset.js)
+  const [f, setF] = useState(() => peekSimPreset() ?? { moral: "100", luck: "0" });
+  useEffect(() => clearSimPreset(), []);
+  // a battle handed over from a report is calculated at once
+  const [result, setResult] = useState(() => (peekSimPreset() ? run(peekSimPreset()) : null));
+  const [moraleCalc, setMoraleCalc] = useState(false);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const resetSide = (prefix) =>
     setF((s) => {
@@ -919,6 +1096,26 @@ export function SimMode({ popup }) {
       for (const u of UNIT_LIST) delete n[prefix + u.id];
       return n;
     });
+  // {unitId: n} into one side of the form (empty fields for 0)
+  const fillSide = (prefix, units, extra = {}) =>
+    setF((s) => {
+      const n = { ...s, ...extra };
+      for (const u of UNIT_LIST) n[prefix + u.id] = units[u.id] > 0 ? String(units[u.id]) : "";
+      return n;
+    });
+  const insertHome = (e) => {
+    e.preventDefault();
+    fillSide("att_", unitsAtHome(village));
+  };
+  // what defends this village now: its own troops at home, the support stationed here and its wall
+  const insertDefence = (e) => {
+    e.preventDefault();
+    const units = unitsAtHome(village);
+    for (const army of village.stationed ?? []) {
+      for (const [type, n] of Object.entries(army.units ?? {})) if (TYPE_TO_ID[type]) units[TYPE_TO_ID[type]] += n;
+    }
+    fillSide("def_", units, { def_wall: String(village.buildings?.find((b) => b.type === "WALL")?.level ?? 0) });
+  };
   return (
     <>
       {result && <SimResult result={result} />}
@@ -929,24 +1126,7 @@ export function SimMode({ popup }) {
         name="simulator"
         onSubmit={(e) => {
           e.preventDefault();
-          const att = {};
-          const def = {};
-          for (const u of UNIT_LIST) {
-            att[u.id] = f["att_" + u.id];
-            def[u.id] = f["def_" + u.id];
-          }
-          setResult(
-            simulate({
-              att,
-              def,
-              wall: f.def_wall,
-              moral: f.moral,
-              luck: f.luck,
-              night: !!f.night,
-              beliefAtt: !!f.belief_att,
-              beliefDef: !!f.belief_def,
-            })
-          );
+          setResult(run(f));
         }}
       >
         <input name="simulate" type="hidden" />
@@ -992,6 +1172,18 @@ export function SimMode({ popup }) {
                 </td>
               </tr>
             ))}
+
+            {village && (
+              <tr>
+                <td />
+                <td>
+                  <a href="#" id="sim_insert_home" onClick={insertHome}>» Insert troops at home</a>
+                </td>
+                <td>
+                  <a href="#" id="sim_insert_defence" onClick={insertDefence}>» Insert this village's defence</a>
+                </td>
+              </tr>
+            )}
 
             <tr>
               <td />
@@ -1055,31 +1247,6 @@ export function SimMode({ popup }) {
               </td>
             </tr>
 
-            {/* TODO, not implemented yet: */}
-            <tr>
-              <td>Flag</td>
-
-              <td>
-                <select name="att_flag">
-                  {flagOptions("Attack strength").map((t, i) => (
-                    <option key={i} value={i}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </td>
-
-              <td>
-                <select name="def_flag">
-                  {flagOptions("Defense strength").map((t, i) => (
-                    <option key={i} value={i}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </td>
-            </tr>
-
             <tr>
               <td>Level of catapult target</td>
               <td />
@@ -1095,9 +1262,28 @@ export function SimMode({ popup }) {
 
               <td colSpan="2">
                 <input id="moral" name="moral" style={{ width: 50 }} type="text" value={f.moral} onChange={(e) => set("moral", e.target.value)} />%{" "}
-                <a href="#" onClick={(e) => e.preventDefault()}>
+                <a
+                  href="#"
+                  id="morale_calc_link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setMoraleCalc((open) => !open);
+                  }}
+                >
                   » Morale calculation
                 </a>
+                {moraleCalc && (
+                  <>
+                    <br />
+                    <MoraleCalc
+                      village={village}
+                      onUse={(v) => {
+                        set("moral", v);
+                        setMoraleCalc(false);
+                      }}
+                    />
+                  </>
+                )}
               </td>
             </tr>
 
@@ -1108,7 +1294,8 @@ export function SimMode({ popup }) {
 
               <td colSpan="2">
                 <label>
-                  <input name="night" type="checkbox" checked={!!f.night} onChange={(e) => set("night", e.target.checked)} /> 100% wall bonus
+                  <input name="night" type="checkbox" checked={!!f.night} onChange={(e) => set("night", e.target.checked)} />{" "}
+                  {`Night bonus: defence x${village?.nightBonus ?? 2}`}
                 </label>
               </td>
             </tr>
@@ -1117,6 +1304,8 @@ export function SimMode({ popup }) {
               <td>Luck (from negative 25% to positive 25%)</td>
               <td colSpan="2">
                 <input name="luck" size="5" type="text" value={f.luck} onChange={(e) => set("luck", e.target.value)} />%
+                <br />
+                <span className="grey">A real battle rolls its luck at random; its report shows the luck, morale and night bonus it was fought with.</span>
               </td>
             </tr>
           </tbody>

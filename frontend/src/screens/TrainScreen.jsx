@@ -7,6 +7,7 @@
 //   <TrainBuildingBody id="stable"/>     the same page without the building header
 import { useState } from "react";
 import { levelOf } from "../lib/data";
+import { useQueueDrag } from "../lib/queueDrag";
 import { B, bigImg, confirmBox, showMessage } from "../lib/buildings";
 import {
   BUILDING_UNITS,
@@ -29,6 +30,7 @@ import {
   useNowTick,
 } from "../lib/military";
 import { useUnitPopup } from "./military/UnitPopup";
+import { hashOf } from "../lib/nav";
 
 const MODES = [
   ["train", "Recruitment"],
@@ -83,11 +85,42 @@ export function queueEvents(village, now) {
   return events;
 }
 
+/* What cancelling recruit orders gives back, like TrainService.cancel: 90% of the cost of the units not yet recruited
+   (rounded down per order), and nothing above the warehouse capacity. Decommission orders cost nothing to cancel. */
+function cancelText(list, village) {
+  const back = { wood: 0, stone: 0, iron: 0 };
+  const lost = { wood: 0, stone: 0, iron: 0 };
+  let units = 0;
+  for (const e of list) {
+    if (e.decommission) continue;
+    const u = UNIT_BY_ID[e.unit];
+    units += e.amount;
+    for (const r of ["wood", "stone", "iron"]) {
+      const full = u[r] * e.amount;
+      back[r] += Math.floor(full * 0.9);
+      lost[r] += full - Math.floor(full * 0.9);
+    }
+  }
+  if (units === 0) return "";
+  const fmtRes = (o) => `${o.wood} wood, ${o.stone} clay, ${o.iron} iron`;
+  let text = ` You get back 90% of the resources for the ${units} ${units === 1 ? "unit" : "units"} not yet recruited: ${fmtRes(back)}. Lost: ${fmtRes(lost)}.`;
+  const have = village && { wood: village.wood, stone: village.clay, iron: village.iron };
+  if (have && ["wood", "stone", "iron"].some((r) => have[r] + back[r] > village.warehouseCapacity)) {
+    text += " Your warehouse can't hold all of it; the rest is lost too.";
+  }
+  return text;
+}
+
 /* ---- current recruitment queue (queue.php) ---- */
-export function TrainQueue({ events, bid, now, onCancel }) {
+export function TrainQueue({ events, bid, now, onCancel, onMove, village }) {
+  // the server numbers each building's queue on its own (TrainService.move): the position is the target row's place
+  // among the orders of the same building, and an order can't be dropped on another building's row
+  const sameBuilding = (from, to) => events[from].building === events[to].building;
+  const placeInBuilding = (to) => events.slice(0, to).filter((e) => e.building === events[to].building).length;
+  const drag = useQueueDrag(onMove && ((from, to) => onMove(events[from], placeInBuilding(to))), sameBuilding);
   if (events.length === 0) return null;
   const next = events.find((e) => e.active);
-  const waiting = events.filter((e) => !e.active).length;
+  const waitingIn = (building) => events.filter((e) => !e.active && e.building === building).length;
   let c = 0;
   return (
     <div className="current_prod_wrapper">
@@ -120,7 +153,7 @@ export function TrainQueue({ events, bid, now, onCancel }) {
                 const cls = e.active ? "lit-item" : "";
                 const u = UNIT_BY_ID[e.unit];
                 return (
-                  <tr key={i} className={e.active ? "lit" : "sortable_row"} id={e.active ? undefined : `trainorder_${c++}`}>
+                  <tr key={i} className={e.active ? "lit" : "sortable_row"} id={e.active ? undefined : `trainorder_${c++}`} {...(e.active ? {} : drag.row(i))}>
                     <td className={cls + (e.decommission ? " decommission" : "")}>{`${e.decommission ? "-" : ""}${e.amount} ${e.amount === 1 ? u.name : u.plural}`}</td>
                     <td className={cls}>
                       {e.active ? (
@@ -136,17 +169,18 @@ export function TrainQueue({ events, bid, now, onCancel }) {
                         href="#"
                         onClick={(ev) => {
                           ev.preventDefault();
-                          if (onCancel) confirmBox(`Are you sure you want to cancel this ${e.decommission ? "decommissioning" : "recruitment"} order?`, () => onCancel(e));
+                          if (onCancel) confirmBox(`Are you sure you want to cancel this ${e.decommission ? "decommissioning" : "recruitment"} order?${cancelText([e], village)}`, () => onCancel(e));
                         }}
                       >
                         cancel
                       </a>
                     </td>
                     <ImportantNoBg as="td" className={cls}>
-                      {!e.active && waiting >= 2 && (
+                      {!e.active && waitingIn(e.building) >= 2 && (
                         <div
                           style={{ width: 11, height: 11, backgroundImage: "url(/graphic/sorthandle.png)", cursor: "pointer" }}
                           className="bqhandle"
+                          {...drag.handle(i)}
                           title={DRAG_TITLE}
                         />
                       )}
@@ -163,7 +197,7 @@ export function TrainQueue({ events, bid, now, onCancel }) {
                       href="#"
                       onClick={(ev) => {
                         ev.preventDefault();
-                        if (onCancel) confirmBox("Are you sure you want to cancel all recruitment orders?", async () => { for (const e of events) await onCancel(e); });
+                        if (onCancel) confirmBox(`Are you sure you want to cancel all recruitment orders?${cancelText(events, village)}`, async () => { for (const e of events) await onCancel(e); });
                       }}
                     >
                       cancel all
@@ -201,7 +235,7 @@ function affordability(village, cost, now) {
 }
 
 /* ---- train/building.php: queue + recruit form + "not available" table for the units of `buildings` ---- */
-function TrainBody({ village, buildings, queueId, isTrain, onTrain, onDecommission, onCancelTrain, busy, go }) {
+function TrainBody({ village, buildings, queueId, isTrain, onTrain, onDecommission, onCancelTrain, onMoveTrain, busy, go }) {
   const now = useNowTick();
   const popup = useUnitPopup();
   const [counts, setCounts] = useState({});
@@ -264,7 +298,7 @@ function TrainBody({ village, buildings, queueId, isTrain, onTrain, onDecommissi
         <tbody>
           <tr>
             <td>
-              <TrainQueue events={events} bid={queueId} now={now} onCancel={onCancelTrain} />
+              <TrainQueue events={events} bid={queueId} now={now} onCancel={onCancelTrain} onMove={onMoveTrain} village={village} />
               {available.length > 0 && (
                 <form id="train_form" method="post" onSubmit={submit}>
                   <table className="vis" style={{ width: "100%" }}>
@@ -387,7 +421,7 @@ function TrainBody({ village, buildings, queueId, isTrain, onTrain, onDecommissi
                             <span className="float_right" style={{ marginRight: 5 }}>
                               <img src="/graphic/overview/research.png?79f5f" style={{ verticalAlign: "middle" }} alt="" />
                               &nbsp;
-                              <a href="#" style={{ float: "right" }} onClick={(e) => navigateTo(e, "smith", go)}>
+                              <a href={hashOf("smith")} style={{ float: "right" }} onClick={(e) => navigateTo(e, "smith", go)}>
                                 Research
                               </a>
                             </span>
@@ -408,7 +442,7 @@ function TrainBody({ village, buildings, queueId, isTrain, onTrain, onDecommissi
 }
 
 /* ---- screen=train: recruitment overview (all buildings' units) ---- */
-export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, busy, go }) {
+export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, onMoveTrain, busy, go }) {
   const [parts, navigate] = useHashNav("train", go);
   const mode = parts[0] === "decommission" ? "decommission" : "train";
   const tab = (m) => (m === mode ? "selected" : undefined);
@@ -426,7 +460,7 @@ export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, b
           <tr>
             {MODES.map(([m, label]) => (
               <td key={m} className={tab(m)}>
-                <a href="#" onClick={(e) => navigate(e, m === "decommission" ? "train:decommission" : "train")}>
+                <a href={hashOf(m === "decommission" ? "train:decommission" : "train")} onClick={(e) => navigate(e, m === "decommission" ? "train:decommission" : "train")}>
                   {label}
                 </a>
               </td>
@@ -442,7 +476,7 @@ export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, b
         isTrain={mode === "train"}
         onTrain={onTrain}
         onDecommission={onDecommission}
-        onCancelTrain={onCancelTrain}
+        onCancelTrain={onCancelTrain} onMoveTrain={onMoveTrain}
         busy={busy}
         go={go}
       />
@@ -451,7 +485,7 @@ export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, b
 }
 
 /* ---- screen=barracks|stable|garage, level > 0: layouts/building.php (mode menu) around train/building.php ---- */
-export function TrainBuildingBody({ village, id, onTrain, onDecommission, onCancelTrain, busy, go }) {
+export function TrainBuildingBody({ village, id, onTrain, onDecommission, onCancelTrain, onMoveTrain, busy, go }) {
   const [mode, setMode] = useState("train");
   return (
     <>
@@ -491,7 +525,7 @@ export function TrainBuildingBody({ village, id, onTrain, onDecommission, onCanc
         isTrain={mode === "train"}
         onTrain={onTrain}
         onDecommission={onDecommission}
-        onCancelTrain={onCancelTrain}
+        onCancelTrain={onCancelTrain} onMoveTrain={onMoveTrain}
         busy={busy}
         go={go}
       />
@@ -499,7 +533,7 @@ export function TrainBuildingBody({ village, id, onTrain, onDecommission, onCanc
   );
 }
 
-export function TrainBuildingScreen({ village, id, onTrain, onDecommission, onCancelTrain, busy, go }) {
+export function TrainBuildingScreen({ village, id, onTrain, onDecommission, onCancelTrain, onMoveTrain, busy, go }) {
   const b = B[id];
   const level = levelOf(village, b.type);
   return (
@@ -517,7 +551,7 @@ export function TrainBuildingScreen({ village, id, onTrain, onDecommission, onCa
           </tr>
         </tbody>
       </table>
-      {level > 0 && <TrainBuildingBody village={village} id={id} onTrain={onTrain} onDecommission={onDecommission} onCancelTrain={onCancelTrain} busy={busy} go={go} />}
+      {level > 0 && <TrainBuildingBody village={village} id={id} onTrain={onTrain} onDecommission={onDecommission} onCancelTrain={onCancelTrain} onMoveTrain={onMoveTrain} busy={busy} go={go} />}
     </>
   );
 }

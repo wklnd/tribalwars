@@ -53,7 +53,7 @@ public class NpcEconomy {
         public final EnumMap<UnitType, Integer> homeUnits = new EnumMap<>(UnitType.class);
         public List<BuildQueueItem> build = List.of();
         public List<TrainQueueItem> train = List.of();
-        int popNow;       // standing buildings + units + units in training (what TrainService counts)
+        int popNow;       // what TrainService counts: buildings, units at home, away and in training
         int popPending;   // farm room already promised to buildings in the queue
         // wood/clay/iron the village is saving for its next building; troops are not paid from it
         final double[] reserve = new double[3];
@@ -75,9 +75,7 @@ public class NpcEconomy {
         for (UnitStock u : stock.findByVillage(v)) s.homeUnits.merge(u.getType(), u.getCount(), Integer::sum);
         s.build = buildQueue.findByVillageOrderByPositionAsc(v);
         s.train = trainQueue.findByVillageOrderByPositionAsc(v);
-        for (var e : s.levels.entrySet()) s.popNow += e.getKey().popCost(e.getValue());
-        for (var e : s.homeUnits.entrySet()) s.popNow += e.getKey().popCost * e.getValue();
-        for (TrainQueueItem q : s.train) s.popNow += q.getType().popCost * (q.getTotalCount() - q.getProducedCount());
+        s.popNow = villageService.populationUsed(v);
         for (BuildQueueItem q : s.build) s.popPending += q.getType().popIncrease(q.getTargetLevel());
         return s;
     }
@@ -87,14 +85,14 @@ public class NpcEconomy {
     // Orders the next building of the plan, saves for it, or builds something cheaper while it waits. NOTHING_LEFT
     // means the plan is finished (the caller may let the old weighted-random logic add more).
     @Transactional(noRollbackFor = {BuildService.BuildException.class, TrainService.TrainException.class})
-    public Build build(Village v, NpcArchetype archetype, NpcDifficulty d, Snapshot s, Random rnd) {
+    public Build build(Village v, NpcArchetype archetype, boolean expanding, NpcDifficulty d, Snapshot s, Random rnd) {
         if (s.build.size() >= (d.keepBusy() ? 3 : 2)) return Build.IDLE;
         villageService.settleResources(v);
 
         List<NpcGoals.Step> order = new ArrayList<>();
         int capacity = (int) Math.round(BuildingType.warehouseCapacity(s.level(BuildingType.WAREHOUSE)) * BonusType.capacityFactor(v));
         int popCap = (int) Math.floor(BuildingType.farmCapacity(s.level(BuildingType.FARM)) * BonusType.populationFactor(v));
-        List<NpcGoals.Step> plan = NpcGoals.next(archetype, s::levelWithQueue, 6);
+        List<NpcGoals.Step> plan = NpcGoals.next(archetype, expanding, s::levelWithQueue, 6);
         if (plan.isEmpty()) return Build.NOTHING_LEFT;
 
         NpcGoals.Step first = plan.get(0);
@@ -180,9 +178,11 @@ public class NpcEconomy {
     // ---- recruiting ------------------------------------------------------------------------------------------------
 
     // Trains the unit that brings the army closest to the archetype's mix, in the recruit building with room in its queue,
-    // until the army takes its share of the farm. `away` are the troops out on the road (they count as the army).
+    // until the army takes its share of the farm. `away` are the troops out on the road (they count as the army). atWar: the
+    // NPC is at war with a player, so it aims for the more offensive NpcArmy.warMix.
     @Transactional(noRollbackFor = TrainService.TrainException.class)
-    public void recruit(Village v, NpcArchetype archetype, double skill, NpcDifficulty d, Snapshot s, Collection<Movement> away, boolean threatened, Random rnd) {
+    public void recruit(Village v, NpcArchetype archetype, double skill, NpcDifficulty d, Snapshot s, Collection<Movement> away, boolean threatened,
+                        boolean atWar, Random rnd) {
         if (!d.keepBusy() && rnd.nextDouble() > 0.6) return;
         EnumMap<UnitType, Integer> popByType = new EnumMap<>(UnitType.class);
         int scouts = 0;
@@ -212,13 +212,13 @@ public class NpcEconomy {
             if (!t.isRegularTroop() || s.level(t.recruitBuilding) < 1 || queued.getOrDefault(t.recruitBuilding, 0) >= queueRoom) continue;
             if (t.requirementsMet(s::level) && (!threatened || DodgeDecision.DEFENDERS.contains(t))) available.add(t); // under attack: defenders only
         }
-        UnitType type = NpcArmy.choose(archetype, available, popByType, scouts, d.scouts(), targetPop);
+        UnitType type = NpcArmy.choose(archetype, available, popByType, scouts, d.scouts(), targetPop, atWar);
         if (type == null) return;
 
         int freePop = popCap - s.popNow - s.popPending;
         for (int r = 0; r < 3; r++) s.reserve[r] = Math.max(s.reserve[r], s.nobleCost[r]); // noblemen are saved for, not spent on troops
         double share = 0.6; // never spend everything on troops: buildings need their resources too
-        long perUnit = settings.scaleSeconds(v, type.buildTimeSeconds * Math.max(0.1, 1 - s.level(type.recruitBuilding) * 0.02) * BonusType.recruitTimeFactor(v, type.recruitBuilding));
+        long perUnit = settings.scaleSeconds(v, type.buildTimeSeconds * TrainService.recruitFactor(s.level(type.recruitBuilding)) * BonusType.recruitTimeFactor(v, type.recruitBuilding));
         int n = NpcArmy.batch(type, Math.max(0, v.getWood() - s.reserve[0]) * share, Math.max(0, v.getClay() - s.reserve[1]) * share,
                 Math.max(0, v.getIron() - s.reserve[2]) * share, freePop, perUnit, d.keepBusy() ? 3600 : 1800);
         if (n < 1) return;

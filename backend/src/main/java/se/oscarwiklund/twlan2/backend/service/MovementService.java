@@ -19,6 +19,7 @@ public class MovementService {
     private final GameSettings settings;
     private final TribeService tribes;
     private final WorldPoints worldPoints;
+    private final PlayerWarService playerWars;
 
     // World setting "fakeLimit": an attack carrying less total population than this counts as a fake. Not derivable
     // from the (compiled) original — a reasonable classic-Tribal-Wars-style approximation.
@@ -30,8 +31,9 @@ public class MovementService {
     private static final double FARM_RULE_RATIO = 5.0;
 
     public MovementService(LiveUpdates live, MovementRepository movementRepository, UnitStockRepository unitStockRepository, GameSettings settings,
-                           TribeService tribes, WorldPoints worldPoints) {
+                           TribeService tribes, WorldPoints worldPoints, PlayerWarService playerWars) {
         this.live = live;
+        this.playerWars = playerWars;
         this.tribes = tribes;
         this.settings = settings;
         this.movementRepository = movementRepository;
@@ -58,6 +60,13 @@ public class MovementService {
         return Math.max(1, Math.round(distance * slowestMinutesPerField * 60 / worldSpeed));
     }
 
+    @Transactional(noRollbackFor = MovementException.class)
+    public Movement sendAttack(Village origin, Village target, Map<UnitType, Integer> requestedUnits, BuildingType catapultTarget) {
+        Movement m = sendAttack(origin, target, requestedUnits);
+        m.setCatapultTarget(catapultTarget);
+        return m;
+    }
+
     @Transactional(noRollbackFor = MovementException.class) // NPCs try things that may be refused
     public Movement sendAttack(Village origin, Village target, Map<UnitType, Integer> requestedUnits) {
         if (origin.getId().equals(target.getId())) {
@@ -66,10 +75,11 @@ public class MovementService {
         if (isSameOwner(origin, target) && !WorldSettings.bool(origin.getWorld(), "attackSelf")) {
             throw new MovementException("Cannot attack your own village");
         }
-        if (underProtection(target)) {
+        boolean self = isSameOwner(origin, target); // protection and the farm rule shield a player from others
+        if (!self && underProtection(target)) {
             throw new MovementException("This player is under beginner protection and cannot be attacked yet");
         }
-        if (target.getOwnerType() == OwnerType.PLAYER && WorldSettings.bool(origin.getWorld(), "farmRule")) {
+        if (!self && target.getOwnerType() == OwnerType.PLAYER && WorldSettings.bool(origin.getWorld(), "farmRule")) {
             int originPoints = worldPoints.byVillage(origin.getWorld()).getOrDefault(origin.getId(), 0);
             int targetPoints = worldPoints.byVillage(origin.getWorld()).getOrDefault(target.getId(), 0);
             if (targetPoints < originPoints / FARM_RULE_RATIO) {
@@ -87,7 +97,9 @@ public class MovementService {
                 throw new MovementException("Fake attack limit reached for this village");
             }
         }
-        return send(origin, target, requestedUnits, MovementType.ATTACK);
+        Movement m = send(origin, target, requestedUnits, MovementType.ATTACK);
+        playerWars.onAttackSent(m); // a player's attack on an NPC declares war on it
+        return m;
     }
 
     private static int totalPopulation(Map<UnitType, Integer> units) {
@@ -111,7 +123,7 @@ public class MovementService {
             throw new MovementException("The troops are already in this village");
         }
         if (!isSameOwner(origin, target)) {
-            if (!tribes.sameTribe(origin.getOwner(), target.getOwner(), origin.getWorld())) {
+            if (!canSupport(origin, target, tribes)) {
                 throw new MovementException("You can only send support to your own villages and to villages of your tribe members");
             }
             if (requestedUnits.getOrDefault(UnitType.SNOB, 0) > 0) {
@@ -119,6 +131,17 @@ public class MovementService {
             }
         }
         return send(origin, target, requestedUnits, MovementType.SUPPORT);
+    }
+
+    /** World setting supportTargets = "tribe": support only to own villages and tribe members' (default "any": any village). */
+    public static boolean supportTribeOnly(World world) {
+        return "tribe".equals(WorldSettings.get(world, "supportTargets"));
+    }
+
+    /** Whether troops of `origin` may be stationed in `target`: checked when they are sent and again when they arrive. */
+    public static boolean canSupport(Village origin, Village target, TribeService tribes) {
+        return isSameOwner(origin, target) || !supportTribeOnly(origin.getWorld())
+                || tribes.sameTribe(origin.getOwner(), target.getOwner(), origin.getWorld());
     }
 
     public static boolean isSameOwner(Village a, Village b) {
@@ -163,6 +186,7 @@ public class MovementService {
         movement.setOriginVillage(origin);
         movement.setTargetVillage(target);
         movement.setType(type);
+        movement.setSelfAttack(type == MovementType.ATTACK && isSameOwner(origin, target));
         requestedUnits.forEach((unitType, count) -> {
             if (count != null && count > 0) movement.getUnits().put(unitType, count);
         });
@@ -172,5 +196,89 @@ public class MovementService {
         live.village(origin);
         live.village(target); // (the incoming attack of a real player shows up at once)
         return movementRepository.save(movement);
+    }
+
+    // How long after sending an attack or support can still be called off: the original's 10 minutes at speed 1,
+    // divided by the world speed like every other duration, but never under a minute.
+    public static final long CANCEL_SECONDS = 600;
+    public static final long MIN_CANCEL_SECONDS = 60;
+
+    public static long cancelSeconds(double worldSpeed) {
+        return Math.max(MIN_CANCEL_SECONDS, Math.round(CANCEL_SECONDS / Math.max(worldSpeed, 1e-9)));
+    }
+
+    // Until when the sender can still call this command off, or null when it can't be (not an attack/support).
+    public static Instant cancelUntil(Movement m, double worldSpeed) {
+        if ((m.getType() != MovementType.ATTACK && m.getType() != MovementType.SUPPORT) || m.getDepartedAt() == null) return null;
+        Instant until = m.getDepartedAt().plusSeconds(cancelSeconds(worldSpeed));
+        return until.isBefore(m.getArrivesAt()) ? until : m.getArrivesAt();
+    }
+
+    // The sender calls a command off: the troops turn round where they are and walk home as long as they have
+    // walked so far. Only within cancelSeconds of sending.
+    public static final int LABEL_MAX = 60;
+
+    /** A command name as typed -> what is stored: trimmed, no control characters, at most LABEL_MAX; blank = null. */
+    public static String cleanLabel(String raw) {
+        if (raw == null) return null;
+        String s = raw.replaceAll("\\p{Cntrl}", " ").strip();
+        if (s.isEmpty()) return null;
+        return s.length() > LABEL_MAX ? s.substring(0, LABEL_MAX).strip() : s;
+    }
+
+    /**
+     * Names a command in the actor's list: an own attack or support on its way (incoming = false), or a command heading
+     * for one of the actor's villages (incoming = true). Each side's name is its own.
+     */
+    @Transactional
+    public Movement rename(Account actor, Long movementId, boolean incoming, String label) {
+        Movement m = movementRepository.findById(movementId).orElseThrow(() -> new MovementException("This command no longer exists"));
+        Village side = incoming ? m.getTargetVillage() : m.getOriginVillage();
+        if (actor == null || side == null || side.getOwner() == null || !side.getOwner().getId().equals(actor.getId())) {
+            throw new MovementException("This is not your command");
+        }
+        if (!incoming && m.getType() != MovementType.ATTACK && m.getType() != MovementType.SUPPORT) {
+            throw new MovementException("Only attacks and support can be renamed");
+        }
+        if (incoming) m.setTargetLabel(cleanLabel(label));
+        else m.setLabel(cleanLabel(label));
+        live.village(side);
+        return movementRepository.save(m);
+    }
+
+    /** The name given on the confirm page, for a command just sent. */
+    @Transactional
+    public void nameNewCommand(Long movementId, String label) {
+        String clean = cleanLabel(label);
+        if (clean != null) movementRepository.findById(movementId).ifPresent(m -> m.setLabel(clean));
+    }
+
+    @Transactional
+    public Movement cancel(Account actor, Long movementId) {
+        Movement m = movementRepository.findById(movementId).orElseThrow(() -> new MovementException("This command no longer exists"));
+        Village origin = m.getOriginVillage();
+        if (m.getType() != MovementType.ATTACK && m.getType() != MovementType.SUPPORT) throw new MovementException("Only attacks and support can be cancelled");
+        if (actor == null || origin.getOwner() == null || !origin.getOwner().getId().equals(actor.getId())) throw new MovementException("This is not your command");
+        Instant now = Instant.now();
+        long walked = m.getDepartedAt() == null ? Long.MAX_VALUE : java.time.Duration.between(m.getDepartedAt(), now).toSeconds();
+        long window = cancelSeconds(settings.speedOf(origin));
+        if (walked > window || !m.getArrivesAt().isAfter(now)) {
+            throw new MovementException("A command can only be cancelled in the first "
+                    + (window % 60 == 0 ? window / 60 + (window == 60 ? " minute" : " minutes") : window + " seconds"));
+        }
+
+        Movement back = new Movement();
+        back.setOriginVillage(m.getTargetVillage());
+        back.setTargetVillage(origin);
+        back.setType(MovementType.RETURN);
+        back.getUnits().putAll(m.getUnits());
+        back.setTargetLabel(m.getLabel());
+        back.setDepartedAt(now);
+        back.setArrivesAt(now.plusSeconds(Math.max(1, walked)));
+        movementRepository.delete(m);
+        playerWars.onAttackCancelled(m); // the war this attack declared is called off with it, unless another one is on its way
+        live.village(origin);
+        live.village(m.getTargetVillage()); // the incoming attack disappears there
+        return movementRepository.save(back);
     }
 }

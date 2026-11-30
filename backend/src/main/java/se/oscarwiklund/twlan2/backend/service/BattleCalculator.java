@@ -77,11 +77,12 @@ public final class BattleCalculator {
         }
     }
 
-    // World setting "morale = points": 100 % when the defender is as big as the attacker or bigger, sinking towards
-    // 30 % the smaller he is. Barbarian villages never weaken an attack.
+    // World setting "morale = points", the original's formula: 3 * defender/attacker points + 0.3, at most 100 %.
+    // So it only drops when the defender has less than about a quarter of the attacker's points, down to 30 %.
+    // Barbarian villages never weaken an attack.
     public static double morale(double attackerPoints, double defenderPoints) {
         if (attackerPoints <= 0 || defenderPoints >= attackerPoints) return 1;
-        return Math.max(0.3, Math.min(1, 0.3 + 0.7 * defenderPoints / attackerPoints));
+        return Math.max(0.3, Math.min(1, 0.3 + 3 * defenderPoints / attackerPoints));
     }
 
     // Units of a building/wall level needed to knock one level off it: 1.2^level, at least 2.
@@ -98,6 +99,12 @@ public final class BattleCalculator {
             lost++;
         }
         return lost;
+    }
+
+    // The wall the defenders fight behind: the rams batter it during the battle, half of them knocking off what they
+    // could destroy (classic: the rest of the damage only comes from the rams that survive a won battle).
+    public static int wallInBattle(int rams, int wall) {
+        return wall - levelsDestroyed(rams / 2, wall);
     }
 
     // An attack made of scouts only: the larger side wins and loses (small/large)^1.5.

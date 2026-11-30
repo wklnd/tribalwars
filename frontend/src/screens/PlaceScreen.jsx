@@ -1,17 +1,19 @@
 // screen=place — the rally point. Structure follows templates/twlan/controllers/game/place/*.php:
 //   header + navi (Commands | Secret | Troops | Simulator | Troop-Templates)
 //   command: form (units, target field, Attack/Support) -> confirm step (try=confirm) -> send
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PreErrorBox } from "../lib/ui";
-import { ID_TO_TYPE, UNIT_LIST, travelSeconds, unitsAtHome, useHashNav, useNowTick } from "../lib/military";
+import { ID_TO_TYPE, UNIT_LIST, moraleAgainst, travelSeconds, unitsAtHome, useHashNav, useNowTick } from "../lib/military";
 import { CommandConfirm, CommandForm, PlaceHeader, SimMode, TargetField, UnitsMode } from "./military/PlaceParts";
 import { pushRecent } from "../lib/targets";
+import { takeCommandPreset } from "../lib/commandPreset";
 import { FarmAssistant } from "./military/FarmAssistant";
+import { TroopTemplates } from "./military/TroopTemplates";
 import { useUnitPopup } from "./military/UnitPopup";
 
 const MODE_IDS = ["command", "secrets", "units", "sim", "templates", "farm"];
 
-export function PlaceScreen({ village, villages = [], reports = [], onAttack, onSupport, onWithdraw, onSendBack, busy, go }) {
+export function PlaceScreen({ village, villages = [], reports = [], onAttack, onSupport, onWithdraw, onSendBack, onCancelCommand, onRenameCommand, busy, go }) {
   const [parts, navigate] = useHashNav("place", go);
   const now = useNowTick();
   const popup = useUnitPopup();
@@ -36,6 +38,19 @@ export function PlaceScreen({ village, villages = [], reports = [], onAttack, on
       setTargetType("coord");
     }
   }
+  // troops handed over by a report ("» Attack again ..."), once the sending village is the current one
+  useEffect(() => {
+    const units = takeCommandPreset(village.id);
+    if (!units) return;
+    const at = unitsAtHome(village);
+    const c = {};
+    for (const u of UNIT_LIST) {
+      const n = units === "all" ? at[u.id] : Math.min(units[u.id] ?? 0, at[u.id]);
+      if (n > 0) c[u.id] = String(n);
+    }
+    setCounts(c);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [village.id]);
   const [error, setError] = useState(null);
   // confirmation step: { target, units, isAttack }
   const [confirm, setConfirm] = useState(null);
@@ -73,19 +88,21 @@ export function PlaceScreen({ village, villages = [], reports = [], onAttack, on
     if (target.id === village.id) {
       return setError(button === "support" ? "The troops are already in this village" : "Cannot attack your own village");
     }
-    // support goes to the player's own villages and to villages of their tribe (the tribe of a village's owner comes with the village list)
+    // support goes to any village; on worlds set to "tribe" only to the player's own villages and their tribe's
+    // (the tribe of a village's owner comes with the village list). Same rule as MovementService.canSupport.
     const myTribe = villages.find((v) => v.id === village.id)?.ownerTribeId;
     const sameTribe = !!myTribe && target.ownerTribeId === myTribe;
-    if (button === "support" && !isOwn && !sameTribe) return setError("You can only send support to your own villages and to villages of your tribe members");
+    if (button === "support" && !isOwn && village.supportTribeOnly && !sameTribe) return setError("You can only send support to your own villages and to villages of your tribe members");
     if (button === "support" && !isOwn && units.snob > 0) return setError("Noblemen cannot be stationed in another player's village");
-    if (button !== "support" && isOwn) return setError("Cannot attack your own village");
+    if (button !== "support" && isOwn && !village.attackSelf) return setError("Cannot attack your own village");
     setError(null);
     setConfirm({ target, units, isAttack: button !== "support" });
   };
 
-  const durationSeconds = (c) => travelSeconds(village, c.target, Object.keys(c.units), village.worldSpeed);
+  const durationSeconds = (c) => travelSeconds(village, c.target, Object.keys(c.units), village.travelSpeed);
 
-  const send = async () => {
+  // label: the name typed on the confirm page (null = the default one)
+  const send = async (catapultTarget, label) => {
     const units = {};
     for (const [id, n] of Object.entries(confirm.units)) units[ID_TO_TYPE[id]] = n;
     const target = confirm.target;
@@ -95,15 +112,15 @@ export function PlaceScreen({ village, villages = [], reports = [], onAttack, on
     setText("");
     setConfirmedTarget(null);
     pushRecent(village.worldId, target.id, isAttack);
-    await (isAttack ? onAttack : onSupport)(target.id, units);
+    await (isAttack ? onAttack(target.id, units, catapultTarget || undefined, label || undefined) : onSupport(target.id, units, label || undefined));
   };
 
   const errorBox = error && <div className="error_box">{error}</div>;
 
-  if (mode === "secrets" || mode === "templates") {
+  if (mode === "secrets") {
     return (
       <>
-        <PreErrorBox text={mode === "secrets" ? "Secrets not implemented" : "Templates not implemented"} />
+        <PreErrorBox text="Secrets not implemented" />
         {popup.node}
       </>
     );
@@ -117,6 +134,7 @@ export function PlaceScreen({ village, villages = [], reports = [], onAttack, on
         units={confirm.units}
         isAttack={confirm.isAttack}
         duration={durationSeconds(confirm)}
+        morale={moraleAgainst(village, villages, confirm.target)}
         now={now}
         busy={busy}
         onSend={send}
@@ -134,6 +152,8 @@ export function PlaceScreen({ village, villages = [], reports = [], onAttack, on
         setCounts={setCounts}
         popup={popup}
         onSubmit={submitCommand}
+        onCancelCommand={onCancelCommand}
+        onRenameCommand={onRenameCommand}
         target={
           <TargetField
             village={village}
@@ -150,10 +170,12 @@ export function PlaceScreen({ village, villages = [], reports = [], onAttack, on
     );
   } else if (mode === "farm") {
     body = <FarmAssistant village={village} villages={villages} reports={reports} home={home} onAttack={onAttack} busy={busy} go={go} />;
+  } else if (mode === "templates") {
+    body = <TroopTemplates village={village} home={home} />;
   } else if (mode === "units") {
     body = <UnitsMode home={home} village={village} onWithdraw={onWithdraw} onSendBack={onSendBack} go={go} />;
   } else {
-    body = <SimMode popup={popup} />;
+    body = <SimMode popup={popup} village={village} />;
   }
 
   return (

@@ -1,9 +1,10 @@
 import { Fragment, useState } from "react";
 import { fmtDuration } from "../../lib/data";
-import { COIN_COST, SNOB_UNIT, formatWhen, levelOfId, nobleRecruitSeconds, showMessage, useLiveRes } from "../../lib/buildings";
+import { SNOB_UNIT, coinCost, formatWhen, levelOfId, nobleRecruitSeconds, showMessage, useLiveRes } from "../../lib/buildings";
 import { UNIT_BY_ID, useNowTick } from "../../lib/military";
 import { TrainQueue, queueEvents } from "../TrainScreen";
 import { useUnitPopup } from "../military/UnitPopup";
+import { hashOf } from "../../lib/nav";
 
 /* game/snob/coin_{index,navi,train,coin,queue}.php (world noblemanSystem "coins").
    The counters (coins, limit, existing/educating noblemen, conquered villages) come from the backend (village.nobles). */
@@ -50,8 +51,9 @@ function NestedGrey({ n }) {
 /* coin_train.php counters */
 const NO_NOBLES = { coins: 0, limit: 0, existing: 0, inProduction: 0, conquered: 0, possible: 0, coinsMissing: 1, coinsAlready: 0 };
 
-function TrainMode({ village, level, popup, onTrain, onCancelTrain, onMintCoin }) {
+function TrainMode({ village, level, popup, onTrain, onCancelTrain, onMoveTrain, onMintCoin }) {
   const NOBLE = { ...NO_NOBLES, ...(village.nobles ?? {}) };
+  const COIN = coinCost(village);
   const now = useNowTick();
   const possible = Math.max(0, NOBLE.possible);
   const errorAg = possible <= 0 ? "No more noblemen can be produced" : null;
@@ -60,11 +62,11 @@ function TrainMode({ village, level, popup, onTrain, onCancelTrain, onMintCoin }
   const events = queueEvents(village, now).filter((e) => e.unit === "snob");
   const live = useLiveRes(village);
   const cap = village.warehouseCapacity;
-  const enough = Object.entries(COIN_COST).every(([r, v]) => live[r] >= v);
+  const enough = Object.entries(COIN).every(([r, v]) => live[r] >= v);
   let coinError = null;
-  if (Math.max(...Object.values(COIN_COST)) > cap) coinError = "The warehouse is too small";
+  if (Math.max(...Object.values(COIN)) > cap) coinError = "The warehouse is too small";
   else if (!enough) {
-    const secs = Math.max(...Object.entries(COIN_COST).map(([r, v]) => ((v - live[r]) * 3600) / live.rate[r]));
+    const secs = Math.max(...Object.entries(COIN).map(([r, v]) => ((v - live[r]) * 3600) / live.rate[r]));
     coinError = `Resources available ${formatWhen(live.now + secs * 1000)}`;
   }
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -86,7 +88,7 @@ function TrainMode({ village, level, popup, onTrain, onCancelTrain, onMintCoin }
 
   return (
     <>
-      {events.length > 0 && <TrainQueue events={events} bid="snob" now={now} onCancel={onCancelTrain} />}
+      {events.length > 0 && <TrainQueue events={events} bid="snob" now={now} onCancel={onCancelTrain} onMove={onMoveTrain} village={village} />}
       <table className="vis">
         <tbody>
           <tr>
@@ -206,7 +208,7 @@ function TrainMode({ village, level, popup, onTrain, onCancelTrain, onMintCoin }
           </tr>
           <tr>
             <td>
-              {Object.entries(COIN_COST).map(([name, value]) => (
+              {Object.entries(COIN).map(([name, value]) => (
                 <Fragment key={name}>
                   <span className={`icon header ${name}`}></span> <NestedGrey n={value} />{" "}
                 </Fragment>
@@ -228,7 +230,8 @@ function TrainMode({ village, level, popup, onTrain, onCancelTrain, onMintCoin }
   );
 }
 
-function CoinMode({ village, onMintCoin }) {
+function CoinMode({ village, go, onMintCoin }) {
+  const COIN = coinCost(village);
   const live = useLiveRes(village);
   const [pageSize, setPageSize] = useState(5);
   const [pageSizeInput, setPageSizeInput] = useState("5");
@@ -237,7 +240,7 @@ function CoinMode({ village, onMintCoin }) {
   const vid = village.id;
 
   // every village of the player: the current one ticks live, the others show what the server last computed
-  const gmOf = (r, cap) => (Math.max(...Object.values(COIN_COST)) > cap ? 0 : Math.floor(Math.min(...Object.entries(COIN_COST).map(([k, v]) => r[k] / v))));
+  const gmOf = (r, cap) => (Math.max(...Object.values(COIN)) > cap ? 0 : Math.floor(Math.min(...Object.entries(COIN).map(([k, v]) => r[k] / v))));
   const maxGm = gmOf(live, village.warehouseCapacity);
   const villages = (village.myVillages?.length ? village.myVillages : [{ id: vid, name: village.name }]).map((v) =>
     v.id === vid
@@ -345,7 +348,7 @@ function CoinMode({ village, onMintCoin }) {
           {villages.map((v) => (
             <tr key={v.id} className={vid === v.id ? "selected" : undefined} id={`village_${v.id}`}>
               <td>
-                <a href="#" onClick={(e) => e.preventDefault()}>
+                <a href={hashOf("info_village:" + v.id)} onClick={(e) => (go ? go(e, "info_village:" + v.id) : e.preventDefault())}>
                   {v.name}
                 </a>
               </td>
@@ -372,7 +375,7 @@ function CoinMode({ village, onMintCoin }) {
                     <option value="0">- None -</option>
                     {Array.from({ length: v.maxGm }, (_, i) => i + 1).map((c) => (
                       <option key={c} value={String(c)}>
-                        {`${c}x (${Object.values(COIN_COST).map((p) => p * c).join(", ")})`}
+                        {`${c}x (${Object.values(COIN).map((p) => p * c).join(", ")})`}
                       </option>
                     ))}
                   </select>
@@ -420,7 +423,7 @@ function CoinMode({ village, onMintCoin }) {
 }
 
 /* coin_index.php: mode menu on the left, the selected mode on the right. */
-export function SnobBody({ village, mode, go, onTrain, onCancelTrain, onMintCoin }) {
+export function SnobBody({ village, mode, go, onTrain, onCancelTrain, onMoveTrain, onMintCoin }) {
   const popup = useUnitPopup();
   const level = levelOfId(village, "snob");
   const current = MODES.some(([m]) => m === mode) ? mode : "train";
@@ -447,9 +450,9 @@ export function SnobBody({ village, mode, go, onTrain, onCancelTrain, onMintCoin
             </td>
             <td valign="top">
               {current === "train" ? (
-                <TrainMode village={village} level={level} popup={popup} onTrain={onTrain} onCancelTrain={onCancelTrain} onMintCoin={onMintCoin} />
+                <TrainMode village={village} level={level} popup={popup} onTrain={onTrain} onCancelTrain={onCancelTrain} onMoveTrain={onMoveTrain} onMintCoin={onMintCoin} />
               ) : (
-                <CoinMode village={village} onMintCoin={onMintCoin} />
+                <CoinMode village={village} go={go} onMintCoin={onMintCoin} />
               )}
             </td>
           </tr>

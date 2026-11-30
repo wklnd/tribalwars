@@ -32,12 +32,18 @@ public class TickService {
     private final TribeService tribes;
     private final SupportService support;
     private final MarketService market;
+    private final ReportService reports;
+
+    private final GameLock gameLock;
 
     public TickService(LiveUpdates live, BuildQueueItemRepository buildQueueItemRepository, BuildingRepository buildingRepository,
                         TrainQueueItemRepository trainQueueItemRepository, UnitStockRepository unitStockRepository,
                         MovementRepository movementRepository, VillageService villageService,
                         CombatService combatService, GameSettings settings, AchievementService achievements,
-                        TrainQueues trainQueues, ResearchService research, TribeService tribes, SupportService support, MarketService market) {
+                        TrainQueues trainQueues, ResearchService research, TribeService tribes, SupportService support, MarketService market,
+                        ReportService reports, GameLock gameLock) {
+        this.gameLock = gameLock;
+        this.reports = reports;
         this.live = live;
         this.market = market;
         this.tribes = tribes;
@@ -58,6 +64,7 @@ public class TickService {
     @Scheduled(fixedDelayString = "${game.tick-rate-ms:1000}")
     @Transactional
     public void tick() {
+        gameLock.holdForTransaction(); // until this tick has committed
         Instant now = Instant.now();
         processBuildQueues(now);
         processTrainQueues(now);
@@ -80,6 +87,9 @@ public class TickService {
     // occasionally deadlocked H2 on the `building` table).
     void completeBuildItem(BuildQueueItem item, Instant now) {
         Village village = item.getVillage();
+        // what was produced until the upgrade finished still comes at the old level and warehouse size
+        Instant doneAt = item.getCompletesAt() != null && item.getCompletesAt().isBefore(now) ? item.getCompletesAt() : now;
+        villageService.settleResources(village, doneAt);
         Building building = buildingRepository.findByVillageAndType(village, item.getType())
                 .orElseGet(() -> {
                     Building b = new Building();
@@ -91,7 +101,7 @@ public class TickService {
         building.setLevel(item.getTargetLevel());
         buildingRepository.save(building);
         buildQueueItemRepository.deleteByIdSafe(item.getId());
-        achievements.count(village.getOwner(), village.getWorld(), "levels", 1);
+        if (!item.isDemolish()) achievements.count(village.getOwner(), village.getWorld(), "levels", 1);
         live.village(village);
         if (village.getOwner() != null && !village.getOwner().isNpc() && village.getWorld() != null) live.toWorld(village.getWorld().getId(), LiveUpdates.MAP); // (its points changed)
 
@@ -101,9 +111,9 @@ public class TickService {
             next.setPosition(i);
             if (i == 0 && next.getStartedAt() == null) {
                 int hqLevel = villageService.levelOf(village, BuildingType.HEADQUARTERS);
-                next.setStartedAt(now);
-                next.setCompletesAt(now.plusSeconds(next.getType().buildTimeSeconds(
-                        next.getTargetLevel(), hqLevel, settings.speedOf(village), WorldSettings.number(village.getWorld(), "buildMainFactor"))));
+                next.setStartedAt(doneAt); // right when the previous order finished, not when the tick noticed
+                next.setCompletesAt(doneAt.plusSeconds(next.getType().buildTimeSeconds(
+                        next.timedLevel(), hqLevel, settings.speedOf(village), WorldSettings.number(village.getWorld(), "buildMainFactor"))));
             }
             buildQueueItemRepository.save(next);
         }
@@ -160,7 +170,9 @@ public class TickService {
         for (TrainQueueItem item : finished) {
             Village village = item.getVillage();
             trainQueueItemRepository.deleteByIdSafe(item.getId());
-            trainQueues.resequence(village, now);
+            // the next order starts when this one's last unit was done, not when the tick noticed (downtime, slow ticks)
+            Instant doneAt = item.getStartedAt().plusSeconds(item.getPerUnitSeconds() * item.getTotalCount());
+            trainQueues.resequence(village, doneAt.isBefore(now) ? doneAt : now);
         }
     }
 
@@ -177,20 +189,26 @@ public class TickService {
     }
 
     private void processMovements(Instant now) {
-        for (Movement movement : movementRepository.findByArrivesAtLessThanEqual(now)) {
+        for (Movement movement : movementRepository.findByArrivesAtLessThanEqualOrderByArrivesAtAscIdAsc(now)) {
+            // an earlier arrival in this same tick may have removed it (a conquest drops the old owner's commands)
+            if (!movementRepository.existsById(movement.getId())) continue;
             live.village(movement.getOriginVillage());
             live.village(movement.getTargetVillage());
             if (movement.getType() == MovementType.SUPPORT) {
                 Village origin = movement.getOriginVillage();
                 Village target = movement.getTargetVillage();
-                if (MovementService.isSameOwner(origin, target)) {
+                boolean own = MovementService.isSameOwner(origin, target);
+                if (own && origin.getOwner().isNpc()) {
+                    // NPCs move troops between their villages for good (a dodge): they never withdraw stationed armies
                     for (Map.Entry<UnitType, Integer> e : movement.getUnits().entrySet()) {
                         addUnits(target, e.getKey(), e.getValue());
                     }
-                } else if (tribes.sameTribe(origin.getOwner(), target.getOwner(), origin.getWorld())) {
+                } else if (MovementService.canSupport(origin, target, tribes)) {
+                    // still the origin village's troops (its farm, withdrawable), also between a player's own villages
                     support.station(origin, target, movement.getUnits());
+                    reports.support(ReportService.SUPPORT_ARRIVED, origin, target, movement.getUnits());
                 } else {
-                    // the target changed hands (or the tribe was left) while the troops were on the road: they turn around
+                    // tribe-only world: the target changed hands (or the tribe was left) while the troops were on the road: they turn around
                     Movement back = new Movement();
                     back.setOriginVillage(target);
                     back.setTargetVillage(origin);
@@ -201,11 +219,21 @@ public class TickService {
                     movementRepository.save(back);
                 }
                 movementRepository.delete(movement);
-            } else if (movement.getType() == MovementType.ATTACK && movement.getTargetVillage().getOwner() != null && movement.getOriginVillage().getOwner() != null
+            } else if (movement.getType() == MovementType.ATTACK && !movement.isSelfAttack()
+                    && movement.getTargetVillage().getOwner() != null && movement.getOriginVillage().getOwner() != null
                     && movement.getTargetVillage().getOwner().getId().equals(movement.getOriginVillage().getOwner().getId())) {
-                // the target was conquered (by this very player) while the troops were on their way: they move in
-                for (Map.Entry<UnitType, Integer> e : movement.getUnits().entrySet()) {
-                    addUnits(movement.getTargetVillage(), e.getKey(), e.getValue());
+                // the target was conquered (by this very player) while the troops were on their way: a player's troops stay
+                // as support (still the sending village's, its farm, withdrawable - as in the original; moving them in for
+                // good overfilled the new village's small farm, #120); NPCs move them in like their own support (see above)
+                Village origin = movement.getOriginVillage();
+                Village target = movement.getTargetVillage();
+                if (origin.getOwner().isNpc()) {
+                    for (Map.Entry<UnitType, Integer> e : movement.getUnits().entrySet()) {
+                        addUnits(target, e.getKey(), e.getValue());
+                    }
+                } else {
+                    support.station(origin, target, movement.getUnits());
+                    reports.support(ReportService.SUPPORT_ARRIVED, origin, target, movement.getUnits());
                 }
                 movementRepository.delete(movement);
             } else if (movement.getType() == MovementType.ATTACK) {
@@ -233,9 +261,10 @@ public class TickService {
                 if (movement.getCarriedWood() > 0 || movement.getCarriedClay() > 0 || movement.getCarriedIron() > 0) {
                     villageService.settleResources(home);
                     int capacity = villageService.warehouseCapacity(home);
-                    home.setWood(Math.min(capacity, home.getWood() + movement.getCarriedWood()));
-                    home.setClay(Math.min(capacity, home.getClay() + movement.getCarriedClay()));
-                    home.setIron(Math.min(capacity, home.getIron() + movement.getCarriedIron()));
+                    // loot fills up to the warehouse, but never lowers a stock that is already above it
+                    home.setWood(Math.max(home.getWood(), Math.min(capacity, home.getWood() + movement.getCarriedWood())));
+                    home.setClay(Math.max(home.getClay(), Math.min(capacity, home.getClay() + movement.getCarriedClay())));
+                    home.setIron(Math.max(home.getIron(), Math.min(capacity, home.getIron() + movement.getCarriedIron())));
                 }
                 movementRepository.delete(movement);
             }

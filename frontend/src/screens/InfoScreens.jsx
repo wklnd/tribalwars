@@ -4,12 +4,14 @@
      info_village:<villageId>   owner, tribe, points, distance and the actions you can take against it
      info_command:<movementId>  origin, target, departure/arrival, the troops and the loot of one running command */
 import { useState } from "react";
+import { confirmBox } from "../lib/buildings";
 import { PLAYER_NAME } from "../lib/data";
 import { Timer, PreErrorBox } from "../lib/ui";
 import { loadSetting, saveSetting } from "../lib/map";
 import { bonusOf } from "../lib/bonus";
 import { BonusIcon } from "../lib/BonusIcon";
-import { TYPE_TO_ID, UNIT_BY_ID, commandInfo, continentOf, fmtOnTime, villageDisplayName } from "../lib/military";
+import { TYPE_TO_ID, UNIT_BY_ID, cancellableUntil, commandInfo, continentOf, fmtOnTime, useNowTick, villageDisplayName } from "../lib/military";
+import { hashOf } from "../lib/nav";
 
 const distance = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
 const fmtDistance = (d) => (Math.round(d * 100) / 100).toString().replace(".", ",") + " fields";
@@ -64,12 +66,12 @@ export function InfoVillageScreen({ id, village, villages = [], go }) {
           )}
           <tr>
             <td>Owner:</td>
-            <td>{owner ? <a href="#" onClick={link("info_player:p_" + owner)}>{owner}</a> : <span className="grey">{v.ownerType === "BARBARIAN" ? "Barbarian" : "-"}</span>}</td>
+            <td>{owner ? <a href={hashOf("info_player:p_" + owner)} onClick={link("info_player:p_" + owner)}>{owner}</a> : <span className="grey">{v.ownerType === "BARBARIAN" ? "Barbarian" : "-"}</span>}</td>
           </tr>
           {v.ownerTribeId != null && (
             <tr>
               <td>Tribe:</td>
-              <td><a href="#" onClick={link("info_ally:" + v.ownerTribeId)}>{v.ownerTribeTag}</a></td>
+              <td><a href={hashOf("info_ally:" + v.ownerTribeId)} onClick={link("info_ally:" + v.ownerTribeId)}>{v.ownerTribeTag}</a></td>
             </tr>
           )}
           {v.id !== village.id && (
@@ -88,21 +90,21 @@ export function InfoVillageScreen({ id, village, villages = [], go }) {
           </tr>
           {v.id !== village.id && (
             <tr>
-              <td><a href="#" onClick={link("place:" + v.id)}>» Send troops</a></td>
+              <td><a href={hashOf("place:" + v.id)} onClick={link("place:" + v.id)}>» Send troops</a></td>
             </tr>
           )}
           {v.id !== village.id && (
             <tr>
-              <td><a href="#" onClick={link("market:" + v.id)}>» Send resources</a></td>
+              <td><a href={hashOf("market:" + v.id)} onClick={link("market:" + v.id)}>» Send resources</a></td>
             </tr>
           )}
           {mine && v.id !== village.id && (
             <tr>
-              <td><a href="#" onClick={link("overview_villages:combined")}>» Combined overview</a></td>
+              <td><a href={hashOf("overview_villages:combined")} onClick={link("overview_villages:combined")}>» Combined overview</a></td>
             </tr>
           )}
           <tr>
-            <td><a href="#" onClick={link(`map:${v.x},${v.y}`)}>» Center on map</a></td>
+            <td><a href={hashOf(`map:${v.x},${v.y}`)} onClick={link(`map:${v.x},${v.y}`)}>» Center on map</a></td>
           </tr>
           {v.id !== village.id && (
             <tr>
@@ -115,26 +117,34 @@ export function InfoVillageScreen({ id, village, villages = [], go }) {
   );
 }
 
-export function InfoCommandScreen({ id, village, villages = [], go }) {
+export function InfoCommandScreen({ id, village, villages = [], go, onCancel }) {
+  const now = useNowTick();
   const all = [...(village.outgoingMovements ?? []), ...(village.incomingMovements ?? [])];
   const m = all.find((x) => String(x.id) === String(id));
   if (!m) return <Missing text="This command no longer exists." />;
 
-  const nameOf = (n) => n;
-  const info = commandInfo(m, nameOf);
-  const at = (vid, fallbackName) => villages.find((x) => x.id === vid) ?? (vid === village.id ? village : { id: vid, name: fallbackName, x: 0, y: 0 });
-  const origin = at(m.originVillageId, m.otherVillageName);
-  const target = at(m.targetVillageId, m.otherVillageName);
+  const info = commandInfo(m);
+  // a village missing from the list can only be the other end of the command, whose name and coordinates it carries
+  const at = (vid) => villages.find((x) => x.id === vid) ?? (vid === village.id ? village : { id: vid, name: m.otherVillageName, x: m.otherX, y: m.otherY });
+  const origin = at(m.originVillageId);
+  const target = at(m.targetVillageId);
   const villageCell = (v) => (
     <>
-      <a href="#" onClick={(e) => go(e, "info_village:" + v.id)}>{v.x || v.y ? villageDisplayName(v) : v.name}</a>
+      <a href={hashOf("info_village:" + v.id)} onClick={(e) => go(e, "info_village:" + v.id)}>{v.x != null && v.y != null ? villageDisplayName(v) : v.name}</a>
       {v.ownerType === "PLAYER" && (
-        <span> — <a href="#" onClick={(e) => go(e, "info_player:p_" + (v.ownerName ?? PLAYER_NAME))}>{v.ownerName ?? PLAYER_NAME}</a></span>
+        <span> — <a href={hashOf("info_player:p_" + (v.ownerName ?? PLAYER_NAME))} onClick={(e) => go(e, "info_player:p_" + (v.ownerName ?? PLAYER_NAME))}>{v.ownerName ?? PLAYER_NAME}</a></span>
       )}
     </>
   );
   const units = Object.entries(m.units ?? {}).filter(([, n]) => n > 0);
   const loot = (m.wood ?? 0) + (m.clay ?? 0) + (m.iron ?? 0);
+  const cancelUntil = onCancel && cancellableUntil(m, now);
+  const cancel = (e) => {
+    e.preventDefault();
+    confirmBox("Cancel this command? The troops turn round and come home.", async () => {
+      if (await onCancel(m.id)) go(null, "place"); // the command is gone; its troops show in the rally point
+    });
+  };
 
   return (
     <>
@@ -167,6 +177,15 @@ export function InfoCommandScreen({ id, village, villages = [], go }) {
             <td>Arrival in:</td>
             <td><Timer target={m.arrivesAt} /></td>
           </tr>
+          {cancelUntil && (
+            <tr>
+              <td>Cancel:</td>
+              <td>
+                <a href="#" onClick={cancel} title="The troops turn round and walk home as long as they have walked so far">» Cancel command</a>
+                {" "}<span className="grey">(possible for <Timer target={cancelUntil} />)</span>
+              </td>
+            </tr>
+          )}
           {loot > 0 && (
             <tr>
               <td>Loot:</td>

@@ -69,19 +69,24 @@ public class NpcService {
     private final Map<Long, Personality> personalities = new java.util.concurrent.ConcurrentHashMap<>();
     private final WorldPoints worldPoints;
     private final TribeService tribeService;
+    private final PlayerWarService playerWars;
     private final Random rnd = new Random();
     private final TransactionTemplate tx;
     private final long budgetMs;
     private long lastSocial;
     private long nsView, nsEconomy, nsMilitary, nsOther, nsTribes, nsMarket; // where a tick spends its time (logged when it is slow)
 
+    private final GameLock gameLock;
+
     public NpcService(AccountRepository accounts, VillageRepository villages, BuildQueueItemRepository buildQueue,
                       TrainQueueItemRepository trainQueue, UnitStockRepository unitStock, VillageService villageService,
                       BuildService buildService, TrainService trainService, MovementRepository movements,
                       MovementService movementService, NobleService nobles, NpcTribeService npcTribes, TribeService tribeService, NpcMarketService npcMarket, NpcLogService npcLog,
                       NpcProfiles npcProfiles, NpcEconomy economy, NpcMilitary military, NpcDefence defence, NpcRhythm rhythm, WorldPoints worldPoints,
-                      NpcOverrunCooldown overrun, PlatformTransactionManager transactionManager, @Value("${game.npc-budget-ms:2500}") long budgetMs) {
+                      NpcOverrunCooldown overrun, PlayerWarService playerWars, PlatformTransactionManager transactionManager, @Value("${game.npc-budget-ms:2500}") long budgetMs, GameLock gameLock) {
+        this.gameLock = gameLock;
         this.tx = new TransactionTemplate(transactionManager);
+        this.playerWars = playerWars;
         this.budgetMs = budgetMs;
         this.defence = defence;
         this.rhythm = rhythm;
@@ -153,12 +158,12 @@ public class NpcService {
                     final NpcArchetype archetype = NpcArchetype.parse(profile.getArchetype());
                     final double skill = NpcProfiles.effectiveSkill(difficulty, profile.getSkill());
                     try {
-                        tx.executeWithoutResult(status -> {
+                        gameLock.run(() -> tx.executeWithoutResult(status -> {
                             Village fresh = villages.findById(v.getId()).orElse(null); // the copy this transaction works on
                             if (fresh != null && fresh.getOwner() != null && fresh.getOwner().getId().equals(npc.getId())) {
                                 step(fresh, me, archetype, skill, difficulty, view);
                             }
-                        });
+                        })); // one step at a time between requests and the game tick (GameLock)
                     } catch (RuntimeException e) {
                         LOG.warn("NPC {} stumbled in {}: {}", npc.getUsername(), v.getName(), e.toString()); // one NPC's mistake must not stop the others
                     }
@@ -171,7 +176,7 @@ public class NpcService {
             if (NpcDifficulty.of(w).notice() > 0) views.computeIfAbsent(w.getId(), id -> buildView(w));
         }
         try {
-            defence.react(views.values());
+            gameLock.run(() -> defence.react(views.values()));
         } catch (RuntimeException e) {
             LOG.warn("NPC defence failed: {}", e.toString());
         }
@@ -179,9 +184,9 @@ public class NpcService {
         if (System.currentTimeMillis() - lastSocial >= 4900) {
             lastSocial = System.currentTimeMillis();
             long tt = System.nanoTime();
-            npcTribes.tick();
+            gameLock.run(npcTribes::tick);
             long tm = System.nanoTime();
-            npcMarket.tick();
+            npcMarket.tick(); // takes the game lock per post and fill itself
             nsTribes = tm - tt;
             nsMarket = System.nanoTime() - tm;
         }
@@ -197,7 +202,11 @@ public class NpcService {
     private WorldView buildView(World world) {
         TransactionTemplate readOnly = new TransactionTemplate(tx.getTransactionManager());
         readOnly.setReadOnly(true);
-        return readOnly.execute(status -> WorldView.build(world, villages, movements, tribeService, worldPoints));
+        return readOnly.execute(status -> {
+            WorldView view = WorldView.build(world, villages, movements, tribeService, worldPoints);
+            view.wars(playerWars.enemiesByNpc(world));
+            return view;
+        });
     }
 
     private static Personality personality(Account npc) {
@@ -239,10 +248,10 @@ public class NpcService {
             if (snap.build.size() < 2) build(v, snap, me);
             if (!recovering) recruit(v, me, snap);
         } else {
-            if (economy.build(v, archetype, difficulty, snap, rnd) == NpcEconomy.Build.NOTHING_LEFT && snap.build.size() < 2) {
+            if (economy.build(v, archetype, expanding(v, archetype, difficulty), difficulty, snap, rnd) == NpcEconomy.Build.NOTHING_LEFT && snap.build.size() < 2) {
                 build(v, snap, me); // the plan is finished: keep developing at random
             }
-            if (!recovering) economy.recruit(v, archetype, skill, difficulty, snap, view.from(v), view.underAttack(v), rnd);
+            if (!recovering) economy.recruit(v, archetype, skill, difficulty, snap, view.from(v), view.underAttack(v), view.hasEnemies(v.getOwner().getId()), rnd);
         }
         long t1 = System.nanoTime();
         educateNoble(v, archetype, difficulty, snap);
@@ -261,10 +270,13 @@ public class NpcService {
         for (BuildQueueItem q : buildQueue.findByVillageOrderByPositionAsc(v)) if (q.getCompletesAt() != null) due = Math.min(due, q.getCompletesAt().toEpochMilli());
         for (TrainQueueItem q : trainQueue.findByVillageOrderByPositionAsc(v)) if (q.getCompletesAt() != null) due = Math.min(due, q.getCompletesAt().toEpochMilli());
         for (Movement m : view.from(v)) {
+            if (m.getType() != MovementType.ATTACK) continue;
             long home = m.getArrivesAt().toEpochMilli();
-            if (m.getType() == MovementType.ATTACK && m.getDepartedAt() != null) home += home - m.getDepartedAt().toEpochMilli(); // and back again
-            if (m.getType() == MovementType.RETURN || m.getType() == MovementType.ATTACK) due = Math.min(due, home);
+            if (m.getDepartedAt() != null) home += home - m.getDepartedAt().toEpochMilli(); // and back again
+            due = Math.min(due, home);
         }
+        // troops on their way back start at the village they hit: they are found by their target
+        for (Movement m : view.targeting(v)) if (m.getType() == MovementType.RETURN) due = Math.min(due, m.getArrivesAt().toEpochMilli());
         return due;
     }
 
@@ -357,6 +369,13 @@ public class NpcService {
                 || ((archetype == NpcArchetype.RAIDER || archetype == NpcArchetype.BALANCED) && owner.getId() % 3 == 0);
     }
 
+    // Whether this NPC is meant to conquer villages on its world (and so needs an Academy and saves for coins).
+    static boolean expanding(Village v, NpcArchetype archetype, NpcDifficulty difficulty) {
+        World world = v.getWorld();
+        return world != null && !"off".equals(WorldSettings.get(world, "noblemanSystem"))
+                && difficulty.expansionFor(world) != NpcDifficulty.Expansion.NONE && expands(archetype, v.getOwner());
+    }
+
     private static int noblesNeeded(World world) {
         return ConquestPlan.wavesNeeded(100, (int) WorldSettings.number(world, "noblemanMinDecrease"),
                 (int) WorldSettings.number(world, "noblemanMaxDecrease"), false);
@@ -371,7 +390,7 @@ public class NpcService {
     // Sets what the village has to keep aside for its next nobleman (troops are not paid from it), if it is meant to educate one.
     private void noblesWanted(Village v, NpcArchetype archetype, NpcDifficulty difficulty, NpcEconomy.Snapshot snap) {
         World world = v.getWorld();
-        if (world == null || difficulty.expansionFor(world) == NpcDifficulty.Expansion.NONE || !expands(archetype, v.getOwner())) return;
+        if (!expanding(v, archetype, difficulty)) return;
         if (snap.level(BuildingType.ACADEMY) < 1 || noblesHave(snap) >= noblesNeeded(world)) return;
         snap.nobleCost[0] = UnitType.SNOB.woodCost + WorldSettings.number(world, "coinWood");
         snap.nobleCost[1] = UnitType.SNOB.clayCost + WorldSettings.number(world, "coinClay");

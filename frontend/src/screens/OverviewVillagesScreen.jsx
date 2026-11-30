@@ -1,14 +1,16 @@
-import { continentOf } from "../lib/map";
 import { useEffect, useRef, useState } from "react";
 import { OV, levelOf, villagePoints } from "../lib/data";
-import { PreErrorBox } from "../lib/ui";
 import { BonusIcon } from "../lib/BonusIcon";
 import { ShipmentsTable, useMarket } from "./MarketScreen";
+import { continentOf } from "../lib/military";
+import { OverviewModeView } from "./OverviewModes";
+import { hashOf, newTabClick, villageHref } from "../lib/nav";
 
 /* Mirrors templates overviewvillages/{header,combined,groups,footer}.php of the original.
    Real behaviour (checked against the running original):
-   - modes with a template: combined, groups (trader is ours, see TransportsView). Every other mode in the menu (prod, trader, units, commands,
-     incomings, buildings, tech) renders <div class="error_box">TBI</div> + the empty paged view + text " TODO".
+   - modes with a template: combined, groups. Every other mode in the menu (prod, trader, units, commands, incomings, buildings,
+     tech) renders <div class="error_box">TBI</div> + the empty paged view + text " TODO" there; ours are TransportsView and
+     OverviewModes.jsx.
    - unknown/missing mode renders like "combined".
    - the row icons/titles are static in the original (its own "TODO: Implement real data here"). */
 
@@ -44,7 +46,7 @@ const noop = (e) => e.preventDefault();
 
 export function StatusIcon({ src, title, screen, go }) {
   return (
-    <a href="#" onClick={(e) => go(e, screen)}>
+    <a href={hashOf(screen)} onClick={(e) => go(e, screen)}>
       <img src={`/graphic/overview/${src}.png`} title={title} alt="" className="status-icon" />
     </a>
   );
@@ -73,7 +75,7 @@ function VillageNameCell({ id, label, name, onRename, go, groupsMode }) {
   return (
     <>
       <span id={`label_${id}`} style={editing ? { display: "none" } : undefined}>
-        <a href="#" onClick={(e) => go(e, "overview")}>
+        <a href={hashOf("overview")} onClick={(e) => go(e, "overview")}>
           <span id={`label_text_${id}`}>{groupsMode ? label : <> {label} </>}</span>
         </a>
         <a className="rename-icon" href="#" onClick={toggle}>&nbsp;</a>
@@ -140,6 +142,7 @@ export function CombinedTable({ village, go, name, onRename, onSelectVillage, ro
           const continent = continentOf(v);
           // the other villages are opened first (village switch), then the screen
           const open = (screen) => (e) => {
+            if (newTabClick(e)) return; // the href opens that village's screen in a new tab
             e.preventDefault();
             if (!isCurrent) onSelectVillage?.(v.id);
             go(null, screen);
@@ -153,7 +156,7 @@ export function CombinedTable({ village, go, name, onRename, onSelectVillage, ro
                   <VillageNameCell id={v.id} name={name} label={`${name} (${v.x}|${v.y}) ${continent}`} onRename={onRename} go={go} />
                 ) : (
                   <span id={`label_${v.id}`}>
-                    <a href="#" onClick={open("overview")}>
+                    <a href={villageHref(v.id, "overview")} onClick={open("overview")}>
                       <span id={`label_text_${v.id}`}> {`${v.name} (${v.x}|${v.y}) ${continent}`} </span>
                     </a>
                   </span>
@@ -166,7 +169,7 @@ export function CombinedTable({ village, go, name, onRename, onSelectVillage, ro
               <td><StatusIcon src="prod_avail" title="No recruitment" screen="garage" go={open("garage")} /></td>
               <td><StatusIcon src="prod_finish" title="Technologies fully researched" screen="smith" go={open("smith")} /></td>
               <td>
-                <a href="#" onClick={open("farm")}>
+                <a href={villageHref(v.id, "farm")} onClick={open("farm")}>
                   {`${v.populationCapacity - v.populationUsed} (${isCurrent ? levelOf(village, "FARM") : v.farmLevel ?? 0})`}
                 </a>
               </td>
@@ -174,12 +177,12 @@ export function CombinedTable({ village, go, name, onRename, onSelectVillage, ro
                 const amount = type ? units[type] ?? 0 : 0;
                 return (
                   <td key={id} className={"unit-item" + (amount ? "" : " hidden")}>
-                    {id === "snob" ? <a href="#" onClick={open("snob")}>{amount}</a> : amount}
+                    {id === "snob" ? <a href={villageHref(v.id, "snob")} onClick={open("snob")}>{amount}</a> : amount}
                   </td>
                 );
               })}
               <td>
-                <a href="#" onClick={open("market")}>{`${v.populationUsed}/${v.populationCapacity}`}</a>
+                <a href={villageHref(v.id, "market")} onClick={open("market")}>{`${v.populationUsed}/${v.populationCapacity}`}</a>
               </td>
             </tr>
           );
@@ -338,7 +341,7 @@ function GroupsView({ village, go, name, onRename, groups, villages }) {
                       <VillageNameCell id={cid} name={name} label={name} onRename={onRename} go={go} groupsMode />
                     ) : (
                       <span id={`label_${cid}`}>
-                        <a href="#" onClick={(e) => { e.preventDefault(); go(e, "overview"); }}>
+                        <a href={hashOf("overview")} onClick={(e) => { e.preventDefault(); go(e, "overview"); }}>
                           <span id={`label_text_${cid}`}>{v.name}</span>
                         </a>
                       </span>
@@ -359,14 +362,9 @@ function GroupsView({ village, go, name, onRename, groups, villages }) {
                   <td>
                     <div className="group_edit" id={`group_edit_div_${cid}`}>
                       {editing === cid && (
-                        <form
-                          id={`reassign_village_to_groups_form_group_edit_div_${cid}`}
-                          method="post"
-                          onSubmit={async (e) => {
-                            e.preventDefault();
-                            if (await attempt(() => groups.actions.assign(cid, checked))) setEditing(null);
-                          }}
-                        >
+                        // not a <form>: this sits inside the bulk-edit form, and a nested form's OK posted the page
+                        // itself (405 on the live site) instead of saving
+                        <div id={`reassign_village_to_groups_form_group_edit_div_${cid}`}>
                           <table id="group_table" width="100%" className="vis">
                             <tbody>
                               {groups.groups.map((g) => (
@@ -391,8 +389,15 @@ function GroupsView({ village, go, name, onRename, groups, villages }) {
                             </tbody>
                           </table>
                           <input type="hidden" name="village_id" value={cid} readOnly />
-                          <input type="submit" className="btn-default" value="OK" />
-                        </form>
+                          <input
+                            type="button"
+                            className="btn-default"
+                            value="OK"
+                            onClick={async () => {
+                              if (await attempt(() => groups.actions.assign(cid, checked))) setEditing(null);
+                            }}
+                          />
+                        </div>
                       )}
                     </div>
                   </td>
@@ -431,7 +436,7 @@ function TransportsView({ village, go, rows }) {
             return (
               <tr key={v.id} className={i % 2 ? "row_b" : "row_a"}>
                 <td>
-                  <a href="#" onClick={(e) => go(e, "market")}>{`${v.name} (${v.x}|${v.y})`}</a>
+                  <a href={hashOf("market")} onClick={(e) => go(e, "market")}>{`${v.name} (${v.x}|${v.y})`}</a>
                 </td>
                 <td>{m ? `${m.available}/${m.total}` : "-"}</td>
                 <td>{Math.floor(cur ? village.wood : v.wood ?? 0)}</td>
@@ -452,19 +457,17 @@ export function OverviewVillagesScreen({ village, mode, go, onRename, onSelectVi
   const current = OVERVIEW_MODES.some(([m]) => m === mode) ? mode : "combined";
   const name = village.name;
   const setRenamed = (n) => onRename && onRename(n);
-  const hasTemplate = current === "combined" || current === "groups" || current === "trader";
   const allVillages = village.myVillages?.length ? village.myVillages : [{ id: village.id, name, x: village.x, y: village.y, populationUsed: village.populationUsed, populationCapacity: village.populationCapacity, farmLevel: levelOf(village, "FARM"), units: village.units }];
   const inGroup = groups ? groups.inGroup(allVillages) : allVillages;
   return (
     <>
-      {!hasTemplate && <PreErrorBox text="TBI" />}
       <input type="hidden" id="overview" value={current} readOnly />
       <table className="vis modemenu" width="100%" id="overview_menu">
         <tbody>
           <tr>
             {OVERVIEW_MODES.map(([m, label]) => (
               <td key={m} style={{ textAlign: "center" }} className={m === current ? "selected" : undefined} width="100">
-                <a href="#" onClick={(e) => go(e, OV(m))}>{label}</a>
+                <a href={hashOf(OV(m))} onClick={(e) => go(e, OV(m))}>{label}</a>
               </td>
             ))}
           </tr>
@@ -487,7 +490,7 @@ export function OverviewVillagesScreen({ village, mode, go, onRename, onSelectVi
         {current === "combined" && <CombinedTable village={village} go={go} name={name} onRename={setRenamed} onSelectVillage={onSelectVillage} rows={inGroup} />}
         {current === "groups" && groups && <GroupsView village={village} go={go} name={name} onRename={setRenamed} groups={groups} villages={allVillages} />}
         {current === "trader" && <TransportsView village={village} go={go} rows={inGroup} />}
-        {!hasTemplate && " TODO"}
+        {!["combined", "groups", "trader"].includes(current) && <OverviewModeView key={current} mode={current} village={village} go={go} onSelectVillage={onSelectVillage} inGroup={groups?.inGroup} />}
       </div>
       <form action={`game.php?village=${village.id}&screen=overview_villages&mode=combined&action=change_page_size0`} method="post" onSubmit={noop}>
         <table className="vis">

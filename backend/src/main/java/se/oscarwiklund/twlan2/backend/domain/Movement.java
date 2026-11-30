@@ -38,8 +38,34 @@ public class Movement {
     private Instant departedAt;
     private Instant arrivesAt;
 
+    // an attack on a village its sender already owned when it set off (attackSelf): it fights, unlike an attack on a
+    // village the sender conquers while it is on the road, which moves in. Null on older rows = false.
+    private Boolean selfAttack;
+
+    // the building the attacker's catapults aim at; null = a random one
+    @Enumerated(EnumType.STRING)
+    private BuildingType catapultTarget;
+
+    // the command's name as its sender (label) and the village it heads for (targetLabel) see it in their lists; null = the
+    // default ("Attack on ..."). Kept apart so an attacker's name never reaches the defender.
+    @Column(length = 60)
+    private String label;
+    @Column(length = 60)
+    private String targetLabel;
+
+    public String getLabel() { return label; }
+    public void setLabel(String label) { this.label = label; }
+    public String getTargetLabel() { return targetLabel; }
+    public void setTargetLabel(String targetLabel) { this.targetLabel = targetLabel; }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public BuildingType getCatapultTarget() { return catapultTarget; }
+    public void setCatapultTarget(BuildingType catapultTarget) { this.catapultTarget = catapultTarget; }
+
+    public boolean isSelfAttack() { return Boolean.TRUE.equals(selfAttack); }
+    public void setSelfAttack(boolean selfAttack) { this.selfAttack = selfAttack; }
 
     public Village getOriginVillage() { return originVillage; }
     public void setOriginVillage(Village originVillage) { this.originVillage = originVillage; }

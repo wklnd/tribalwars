@@ -5,6 +5,7 @@ import se.oscarwiklund.twlan2.backend.domain.Village;
 import se.oscarwiklund.twlan2.backend.repo.VillageRepository;
 import se.oscarwiklund.twlan2.backend.service.MovementService;
 import se.oscarwiklund.twlan2.backend.service.SupportService;
+import se.oscarwiklund.twlan2.backend.domain.BuildingType;
 import se.oscarwiklund.twlan2.backend.web.dto.AttackRequest;
 import se.oscarwiklund.twlan2.backend.web.dto.ReportDto;
 import se.oscarwiklund.twlan2.backend.web.dto.VillageStateDto;
@@ -64,6 +65,24 @@ public class AttackController {
         return gameFacade.toDto(gameFacade.playerHomeVillage());
     }
 
+    public record CancelRequest(Long movementId) {}
+
+    // Calls an own attack or support off within its first minutes: the troops turn round.
+    @PostMapping("/api/village/command/cancel")
+    public VillageStateDto cancel(@RequestBody CancelRequest request) {
+        movementService.cancel(se.oscarwiklund.twlan2.backend.web.AccountContext.get(), request.movementId());
+        return gameFacade.toDto(gameFacade.playerHomeVillage());
+    }
+
+    public record RenameRequest(Long movementId, boolean incoming, String label) {}
+
+    // Names a command in the own list (blank = back to the default name).
+    @PostMapping("/api/village/command/rename")
+    public VillageStateDto rename(@RequestBody RenameRequest request) {
+        movementService.rename(se.oscarwiklund.twlan2.backend.web.AccountContext.get(), request.movementId(), request.incoming(), request.label());
+        return gameFacade.toDto(gameFacade.playerHomeVillage());
+    }
+
     private VillageStateDto send(AttackRequest request, boolean support) {
         Village origin = gameFacade.playerHomeVillage();
         Village target = villageRepository.findById(request.targetVillageId())
@@ -77,13 +96,24 @@ public class AttackController {
             request.units().forEach((type, count) -> units.put(UnitType.valueOf(type), count));
         }
 
-        if (support) movementService.sendSupport(origin, target, units);
-        else movementService.sendAttack(origin, target, units);
+        var m = support ? movementService.sendSupport(origin, target, units)
+                : movementService.sendAttack(origin, target, units,
+                        request.catapultTarget() == null || request.catapultTarget().isBlank() ? null : BuildingType.valueOf(request.catapultTarget()));
+        if (request.label() != null) movementService.nameNewCommand(m.getId(), request.label());
         return gameFacade.toDto(origin);
     }
 
     @GetMapping("/api/reports")
     public List<ReportDto> reports() {
         return gameFacade.listReports();
+    }
+
+    public record DeleteReportsRequest(List<Long> ids) {}
+    public record DeleteReportsResult(int deleted) {}
+
+    // Deletes the logged-in player's own reports; ids of reports that aren't theirs are ignored.
+    @PostMapping("/api/reports/delete")
+    public DeleteReportsResult deleteReports(@RequestBody DeleteReportsRequest request) {
+        return new DeleteReportsResult(gameFacade.deleteReports(request.ids()));
     }
 }

@@ -1,11 +1,20 @@
-/* Farm assistant helpers: premade armies ("templates" A, B, C), the target filters and which villages are worth a raid.
-   The original TWLan has no such page. The setup is one object per world, {templates, settings, hidden}: it is read from
+/* Farm assistant helpers: premade armies ("templates" A, B, C, ... up to Z), the target filters and which villages are worth a raid.
+   The original TWLan has no such page. The setup is one object per world, {templates, settings, hidden, troopTemplates}
+   (troopTemplates: the rally point's named troop templates, place:templates): it is read from
    the browser's localStorage (so the map's click menu can use it synchronously) and mirrored to the server
    (/api/farm), which is how it follows you to another browser. Sending itself goes through the normal attack command. */
 import { api } from "../api";
 import { ID_TO_TYPE, UNIT_LIST } from "./military";
+import { hideCapacity } from "./buildings";
 
-export const TEMPLATE_KEYS = ["A", "B", "C"];
+export const TEMPLATE_KEYS = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)); // A to Z
+const SHOWN_TEMPLATES = 3; // the editor starts with A, B and C
+
+/** The templates the editor shows: at least A to C, and one empty row after the last one with troops (up to Z). */
+export function visibleTemplateKeys(templates) {
+  const last = TEMPLATE_KEYS.findLastIndex((n) => Object.keys(templates?.[n] ?? {}).length > 0);
+  return TEMPLATE_KEYS.slice(0, Math.max(SHOWN_TEMPLATES, last + 2));
+}
 export const DEFAULT_SETTINGS = { maxDistance: 25, minPoints: 0, maxPoints: 0, npc: false }; // 0 = no limit
 
 const configKey = (worldId) => `twlan.farm.config.${worldId ?? "x"}`;
@@ -42,7 +51,19 @@ export function normalizeConfig(raw) {
     templates: Object.fromEntries(TEMPLATE_KEYS.map((n) => [n, cleanUnits(raw?.templates?.[n])])),
     settings: { ...DEFAULT_SETTINGS, ...(raw?.settings ?? {}) },
     hidden,
+    troopTemplates: cleanTroopTemplates(raw?.troopTemplates),
   };
+}
+
+export const MAX_TROOP_TEMPLATES = 20; // the whole setup must stay under the server's 20000 characters (FarmService)
+export const TROOP_TEMPLATE_NAME_MAX = 30;
+/** [{name, units: {unitId: n}}]: named, with troops, at most MAX_TROOP_TEMPLATES */
+export function cleanTroopTemplates(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((t) => ({ name: String(t?.name ?? "").trim().slice(0, TROOP_TEMPLATE_NAME_MAX), units: cleanUnits(t?.units) }))
+    .filter((t) => t.name && Object.keys(t.units).length > 0)
+    .slice(0, MAX_TROOP_TEMPLATES);
 }
 
 function readConfig(worldId) {
@@ -56,7 +77,7 @@ function readConfig(worldId) {
 }
 
 const hasData = (c) =>
-  TEMPLATE_KEYS.some((n) => Object.keys(c.templates[n]).length > 0) || c.hidden.length > 0
+  TEMPLATE_KEYS.some((n) => Object.keys(c.templates[n]).length > 0) || c.hidden.length > 0 || c.troopTemplates.length > 0
   || Object.keys(DEFAULT_SETTINGS).some((k) => c.settings[k] !== DEFAULT_SETTINGS[k]);
 
 // ---- mirroring to the server ----
@@ -116,6 +137,8 @@ export const loadSettings = (worldId) => readConfig(worldId).settings;
 export const saveSettings = (worldId, settings) => update(worldId, { settings });
 export const loadHidden = (worldId) => readConfig(worldId).hidden;
 export const saveHidden = (worldId, hidden) => update(worldId, { hidden });
+export const loadTroopTemplates = (worldId) => readConfig(worldId).troopTemplates;
+export const saveTroopTemplates = (worldId, troopTemplates) => update(worldId, { troopTemplates: cleanTroopTemplates(troopTemplates) });
 
 /** template ({unitId: n}) -> the backend's {SPEAR: n} */
 export function toBackendUnits(template) {
@@ -145,6 +168,12 @@ export function farmTargets(village, villages, settings, hidden) {
     .sort((a, b) => a.distance - b.distance || a.id - b.id);
 }
 
+/** Battles (and scoutings) are what the farm tools learn from; support and merchant reports are not. Reports
+ * written before report kinds existed are all battles. */
+export function isBattle(r) {
+  return !r.kind || r.kind === "BATTLE";
+}
+
 // the colour of a report's dot in the report list (green: won without losses, yellow: won with losses, red: lost)
 export function reportDot(r) {
   if (r.outcome !== "ATTACKER_WIN") return "red";
@@ -152,26 +181,65 @@ export function reportDot(r) {
   return lost > 0 ? "yellow" : "green";
 }
 
+/** An attack of scouts only is a spying mission, not a battle (like CombatService). Old reports without the
+ * attacking units: the spy section is the only hint. */
+export function scoutsOnly(r) {
+  const types = Object.keys(r.attackerUnits ?? {});
+  return types.length > 0 ? types.every((t) => t === "SCOUT") : !!r.spy;
+}
+
+/** The haul as the report shows it (every resource rounded down); full when the troops carried all they could. */
+export function reportLoot(r) {
+  const raw = (r.lootWood ?? 0) + (r.lootClay ?? 0) + (r.lootIron ?? 0);
+  const wood = Math.floor(r.lootWood ?? 0), clay = Math.floor(r.lootClay ?? 0), iron = Math.floor(r.lootIron ?? 0);
+  return { wood, clay, iron, total: wood + clay + iron, full: r.lootCapacity > 0 && raw >= r.lootCapacity - 0.5 };
+}
+
 /**
- * What the player's own reports say about each village: the latest battle ({report, loot, full, wall}) and the
- * latest scouting. Reports from before village ids were recorded cannot be matched and are skipped.
+ * What the player's own reports say about each village: the latest battle ({report, loot, full}), the latest
+ * scouting and the wall level, but only as far as a report shows it (scouts of level 2+, or the rams' damage).
+ * A scouting whose scouts all died says nothing. Reports from before village ids were recorded cannot be matched.
  */
 export function lastReports(reports) {
   const out = new Map();
-  for (const r of [...reports].sort((a, b) => new Date(a.occurredAt) - new Date(b.occurredAt))) {
-    if (r.defenderView || r.defenderVillageId == null) continue;
+  const order = (a, b) => new Date(a.occurredAt) - new Date(b.occurredAt) || (a.id ?? 0) - (b.id ?? 0);
+  for (const r of [...reports].sort(order)) {
+    if (!isBattle(r) || r.defenderView || r.defenderVillageId == null) continue;
     const entry = out.get(r.defenderVillageId) ?? {};
     if (r.spy) {
       entry.spy = r;
-      if (r.spy.level >= 2 && r.spy.buildings?.WALL != null) entry.wall = r.spy.buildings.WALL;
-    } else {
-      const loot = Math.round(r.lootWood + r.lootClay + r.lootIron);
-      entry.battle = { report: r, loot, full: r.lootCapacity != null && r.lootCapacity > 0 && loot >= r.lootCapacity };
-      if (r.wallAfter != null) entry.wall = r.wallAfter;
+      if (r.spy.level >= 2) entry.wall = r.spy.buildings?.WALL ?? 0; // no wall is not listed among the buildings
     }
-    out.set(r.defenderVillageId, entry);
+    if (!scoutsOnly(r)) {
+      const { total, full } = reportLoot(r);
+      entry.battle = { report: r, loot: total, full };
+    }
+    // the scouts saw the wall before the battle; the rams' damage is what is left after it
+    if (r.wallBefore != null && r.wallAfter != null && r.wallAfter < r.wallBefore) entry.wall = r.wallAfter;
+    if (entry.spy || entry.battle) out.set(r.defenderVillageId, entry);
   }
   return out;
+}
+
+/**
+ * What the latest scouting of a village (an entry of lastReports) says is there to plunder: its resources minus what
+ * the hiding place keeps out of reach (CombatService), as of that report. The hiding place is only known from scouts of
+ * level 2+ (hideKnown false: nothing subtracted). Scouts that came along with a raid saw the village before it was
+ * looted, so that raid's haul comes off. stale: a later attack has taken resources since. null without a scouting.
+ */
+export function plunderable(entry) {
+  const r = entry?.spy;
+  if (!r) return null;
+  const hideKnown = r.spy.level >= 2;
+  const level = r.spy.buildings?.HIDING_PLACE ?? 0;
+  const hidden = hideKnown && level > 0 ? hideCapacity(level) : 0;
+  const battle = entry.battle?.report;
+  const looted = battle === r ? reportLoot(r) : { wood: 0, clay: 0, iron: 0 };
+  const left = (seen, gone) => Math.max(0, seen - gone - hidden);
+  const out = { wood: left(r.spy.wood, looted.wood), clay: left(r.spy.clay, looted.clay), iron: left(r.spy.iron, looted.iron) };
+  const stale = !!battle && battle !== r
+    && (new Date(battle.occurredAt) - new Date(r.occurredAt) || (battle.id ?? 0) - (r.id ?? 0)) > 0;
+  return { ...out, total: out.wood + out.clay + out.iron, at: r.occurredAt, hideKnown, stale };
 }
 
 /** "5 min ago", "3 h ago", "2 d ago" */

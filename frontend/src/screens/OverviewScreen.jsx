@@ -1,12 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { api } from "../api";
 import { UNITS, fmtDuration, onTime } from "../lib/data";
-import { commandInfo, continentOf } from "../lib/military";
+import { commandInfo, isOwnCommand } from "../lib/military";
 import { Timer } from "../lib/ui";
+import { queueEvents } from "./TrainScreen";
+import { CommandName } from "./military/PlaceParts";
 import {
   DEFAULT_ORDER, SCENE, WIDGET_TITLES, absInt, bigImageFile, greyInt, isNight, lsGet, lsSet, popCost, prodUnit,
   sceneLevels, visualImages,
 } from "../lib/overview";
+import { hashOf } from "../lib/nav";
 
 /* Mirrors templates/twlan/controllers/game/overview/*.php of the original game (rendered markup, ids, classes, texts).
    Behaviour that the original does in VillageOverview.js / upgrade_building.js is reproduced in React state. */
@@ -85,12 +89,41 @@ function HiddenWidget({ id, dragProps }) {
 }
 
 /* ---------- summary (visual) ---------- */
+// when a queue runs empty: the running order at completesAt, the waiting ones one after another
+function chainedEnd(queue, now) {
+  let finish = null;
+  for (const q of queue) {
+    finish = q.completesAt ? new Date(q.completesAt).getTime() : (finish ?? now) + (q.durationSeconds ?? 0) * 1000;
+  }
+  return finish;
+}
+
+// end of the whole queue of building b (build queue for the headquarters, recruit queues, research), or null
+function queueEnd(b, village, now) {
+  if (b.id === "main") return chainedEnd(village.buildQueue ?? [], now);
+  if (b.id === "smith") return chainedEnd(village.researchQueue ?? [], now);
+  const ends = queueEvents(village, now).filter((e) => e.building === b.id).map((e) => e.finish);
+  return ends.length ? Math.max(...ends) : null;
+}
+
 function extraInfo(b, ctx) {
   const { village, fetchedAt, strong } = ctx;
-  if (b.id === "main") {
-    const active = (village.buildQueue ?? []).find((q) => q.completesAt);
-    if (!active) return null;
-    return new Date(active.completesAt).getTime() <= Date.now() ? <span className="warn">overdue</span> : <Timer target={active.completesAt} />;
+  const now = Date.now();
+  // the building under construction shows when its own order is done, apart from the end of the whole queue (#72),
+  // which stays on the headquarters (and on recruit / research buildings)
+  const building = (village.buildQueue ?? []).find((q) => q.completesAt && q.type === b.type);
+  const buildEnd = building ? new Date(building.completesAt).getTime() : null;
+  const end = queueEnd(b, village, now);
+  const ends = [buildEnd, end].filter((t, i, all) => t != null && all.indexOf(t) === i);
+  if (ends.length) {
+    const show = (t) => (t <= now ? <span className="warn">overdue</span> : <Timer target={new Date(t).toISOString()} />);
+    return ends.length === 1 ? show(ends[0]) : (
+      <>
+        {show(ends[0])}
+        <br />
+        <span title="Whole queue">{show(ends[1])}</span>
+      </>
+    );
   }
   if (b.id === "storage") {
     const cap = village.warehouseCapacity;
@@ -109,10 +142,11 @@ function extraInfo(b, ctx) {
   return null;
 }
 
-function upgradeLabelHtml(b, info) {
+function upgradeLabelHtml(b, info, surcharge) {
   const next = info.level + 1;
   return (
     resSpan("wood", info.nextWood) + " " + resSpan("stone", info.nextClay) + " " + resSpan("iron", info.nextIron) +
+    (surcharge > 0 ? ` <span style="color:#b40000;font-size:0.85em">(+${surcharge}%)</span>` : "") +
     `<br />Villagers needed: ${popCost(b, next + (info.queuedLevels ?? 0))}` +
     `<br />Building time: ${fmtDuration(info.nextSeconds * 1000)}`
   );
@@ -165,7 +199,7 @@ function VillageScene({ ctx, levels, showLevels, upgradeMode, canUpgrade, go, on
           const labelClass = [night ? "label_night" : "label", !exists && queued === 0 ? "label_no_lvl" : "", upgradable ? "can_upgrade" : ""]
             .filter(Boolean)
             .join(" ");
-          const tip = upgradable ? tipProps(upgradeLabelHtml(b, { ...levels[b.id].info, level, queuedLevels: queued })) : {};
+          const tip = upgradable ? tipProps(upgradeLabelHtml(b, { ...levels[b.id].info, level, queuedLevels: queued }, ctx.village.buildQueueSurcharge)) : {};
           return (
             <div
               key={b.id}
@@ -181,8 +215,9 @@ function VillageScene({ ctx, levels, showLevels, upgradeMode, canUpgrade, go, on
                   {...tip}
                   onClick={upgradable ? (e) => { e.preventDefault(); onUpgrade(b); } : undefined}
                 >
-                  {exists && (
-                    <a href="#" onClick={(e) => (upgradable ? e.preventDefault() : go(e, b.screen))}>
+                  {/* a building still being built for the first time shows "0 +1", not an empty box (#116) */}
+                  {(exists || queued > 0) && (
+                    <a href={hashOf(b.screen)} onClick={(e) => (upgradable ? e.preventDefault() : go(e, b.screen))}>
                       <img src={`/graphic/buildings/${b.id}.png`} className="middle" alt={b.name} />
                       {` ${level} `}
                       <span className="building_order_level">{absInt(queued)}</span>
@@ -224,7 +259,9 @@ function ClassicalOverview({ ctx, levels, canUpgrade, go, onUpgrade }) {
           {built.map((b) => {
             const { level, queued, info } = levels[b.id];
             const html = canUpgrade[b.id]
-              ? `Wood: ${info.nextWood}, Clay: ${info.nextClay}, Iron: ${info.nextIron}, <br/>Population: ${popCost(b, level + queued + 1)} <br/>Building time: ${info.nextSeconds}`
+              ? `Wood: ${info.nextWood}, Clay: ${info.nextClay}, Iron: ${info.nextIron}` +
+                (ctx.village.buildQueueSurcharge > 0 ? ` <span style="color:#b40000">(+${ctx.village.buildQueueSurcharge}%)</span>` : "") +
+                `, <br/>Population: ${popCost(b, level + queued + 1)} <br/>Building time: ${info.nextSeconds}`
               : "";
             return (
               <tr key={b.id} id={"l_" + b.id}>
@@ -244,7 +281,7 @@ function ClassicalOverview({ ctx, levels, canUpgrade, go, onUpgrade }) {
                   </td>
                 )}
                 <td width="240">
-                  <a href="#" onClick={(e) => go(e, b.screen)}>
+                  <a href={hashOf(b.screen)} onClick={(e) => go(e, b.screen)}>
                     <img src={`/graphic/buildings/${b.id}.png`} alt="" />
                     {" " + b.name + " "}
                   </a>
@@ -271,7 +308,7 @@ function Summary({ ctx, levels, go, onBuild, busy, visual, setVisual, showLevels
   for (const b of SCENE) {
     const info = levels[b.id].info;
     canUpgrade[b.id] =
-      !!info && !info.maxedOrQueued && village.wood >= info.nextWood && village.clay >= info.nextClay && village.iron >= info.nextIron;
+      !!info && !info.maxedOrQueued && !info.demolishing && village.wood >= info.nextWood && village.clay >= info.nextClay && village.iron >= info.nextIron;
   }
   const onUpgrade = (b) => {
     if (!busy && b.type) onBuild(b.type);
@@ -386,24 +423,39 @@ function Prod({ village }) {
   );
 }
 
+// Every unit in the village, support included (like the original); the support stationed here (tribe-mates' or from the
+// player's other villages) follows in brackets and leads to the rally point's Troops page, where it can be sent back.
 function Units({ village, go }) {
+  const support = {};
+  for (const army of village.stationed ?? []) {
+    for (const [type, n] of Object.entries(army.units ?? {})) support[type] = (support[type] ?? 0) + n;
+  }
   return (
     <table className="vis" width="100%">
       <tbody>
         {Object.entries(UNITS)
-          .filter(([type]) => (village.units[type] ?? 0) > 0)
+          .filter(([type]) => (village.units[type] ?? 0) > 0 || (support[type] ?? 0) > 0)
           .map(([type, u]) => (
             <tr key={type}>
               <td>
                 <img src={`/graphic/unit/unit_${u.id}.png`} alt="" />
-                <strong>{village.units[type]}</strong>
+                <strong>{(village.units[type] ?? 0) + (support[type] ?? 0)}</strong>
+                {support[type] > 0 && (
+                  <>
+                    {" "}
+                    <a href={hashOf("place:units")} title={`${village.units[type] ?? 0} own, ${support[type]} support from other villages`}
+                      onClick={(e) => go(e, "place:units")}>
+                      ({support[type]})
+                    </a>
+                  </>
+                )}
                 {" " + u.name}
               </td>
             </tr>
           ))}
         <tr>
           <td>
-            <a href="#" onClick={(e) => go(e, "train")}>» recruit</a>
+            <a href={hashOf("train")} onClick={(e) => go(e, "train")}>» recruit</a>
           </td>
         </tr>
       </tbody>
@@ -421,14 +473,14 @@ function BuildQueue({ village, onCancelBuild }) {
           const active = !!q.completesAt;
           const remaining = active ? new Date(q.completesAt).getTime() - Date.now() : null;
           // duration of a not yet started order: scale the next-level time by the original's 1.2 time factor
-          const waitingSecs = q.durationSeconds ?? (info ? Math.round(info.nextSeconds * 1.2 ** (q.targetLevel - (info.level + (village.buildQueue ?? []).filter((x) => x.type === q.type).length + 1))) : 0);
+          const waitingSecs = q.durationSeconds ?? (info ? Math.round(info.nextSeconds * 1.2 ** (q.targetLevel - (info.level + (village.buildQueue ?? []).filter((x) => x.type === q.type && !x.demolish).length + 1))) : 0);
           return (
             <tr key={i} className="queueRow" style={{ height: 50 }}>
               <td width="40px" align="center">
                 <img width="40" src={"/graphic/big_buildings/" + bigImageFile(b, q.targetLevel)} alt={b.name} />
               </td>
               <td>
-                {b.name}
+                {q.demolish ? `${b.name} (demolish)` : b.name}
                 <br />
                 <span className={active ? (remaining <= 0 ? "warn small" : "timer small") : "small"}>
                   {active ? (remaining <= 0 ? "overdue" : fmtDuration(remaining)) : fmtDuration(waitingSecs * 1000)}
@@ -453,13 +505,13 @@ function BuildQueue({ village, onCancelBuild }) {
   );
 }
 
-function Commands({ rows, go, foreign }) {
+function Commands({ rows, go, title, onRename }) {
   return (
     <table className="vis" style={{ width: "100%" }}>
       <tbody>
         <tr>
           <th width="52%">
-            {foreign ? "Enemy commands (" : "Own commands ("}
+            {title + " ("}
             <span className="command-list-count">{rows.length}</span>
             {")"}
           </th>
@@ -469,15 +521,7 @@ function Commands({ rows, go, foreign }) {
         {rows.map((m) => (
           <tr key={m.type + m.id}>
             <td>
-              <img src={`/graphic/command/${m.icon}.png`} alt="" />
-              <span className="quickedit-out" data-id={m.id} data-ignore-icons="1">
-                <span className="quickedit-content">
-                  <a href="#" onClick={(e) => go(e, "info_command:" + m.id)}>
-                    <span className="quickedit-label">{" " + m.label + " "}</span>
-                  </a>
-                  <a className="rename-icon" href="#" title="rename" onClick={(e) => e.preventDefault()} />
-                </span>
-              </span>
+              <img src={`/graphic/command/${m.icon}.png`} alt="" /> <CommandName m={m} go={go} onRename={onRename} />
             </td>
             <td>{onTime(m.arrivesAt)}</td>
             <td>
@@ -490,16 +534,108 @@ function Commands({ rows, go, foreign }) {
   );
 }
 
-function Notes() {
+// the village's note (#104): shown above "» edit", which opens a text box in place
+function Notes({ villageId }) {
+  const [note, setNote] = useState({ villageId: null, text: "" });
+  const [draft, setDraft] = useState(null); // null = not editing
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api.villageNote().then((n) => alive && setNote({ villageId, text: n.text })).catch(() => {});
+    return () => { alive = false; };
+  }, [villageId]);
+  const text = note.villageId === villageId ? note.text : "";
+  const save = async () => {
+    try {
+      const n = await api.saveVillageNote(draft);
+      setNote({ villageId, text: n.text });
+      setDraft(null);
+      setError(null);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
   return (
     <table width="100%">
       <tbody>
-        <tr ref={rawStyle("display:none")}>
-          <td id="village_note" />
+        <tr style={text && draft == null ? undefined : { display: "none" }}>
+          <td id="village_note" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</td>
         </tr>
+        {draft == null ? (
+          <tr>
+            <td>
+              <a id="edit_notes_link" href="#" onClick={(e) => { e.preventDefault(); setDraft(text); }}>» edit</a>
+            </td>
+          </tr>
+        ) : (
+          <tr>
+            <td>
+              {error && <div className="error">{error}</div>}
+              <textarea id="village_note_text" rows={6} style={{ width: "97%" }} maxLength={4000} autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} />
+              <br />
+              <input type="button" className="btn" id="village_note_save" value="Save" onClick={save} />{" "}
+              <a href="#" onClick={(e) => { e.preventDefault(); setDraft(null); setError(null); }}>Cancel</a>
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+// the village's groups (#122): which groups it is in, "» edit" ticks them in place; groups themselves are made
+// under Overviews > Groups
+function Groups({ village, groups, go }) {
+  const [draft, setDraft] = useState(null); // ids being ticked, null = not editing
+  const [error, setError] = useState(null);
+  const all = groups?.groups ?? [];
+  const mine = all.filter((g) => g.villageIds.includes(village.id));
+  const save = async () => {
+    try {
+      await groups.actions.assign(village.id, draft);
+      setDraft(null);
+      setError(null);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return (
+    <table width="100%" id="overview_groups">
+      <tbody>
+        {draft == null ? (
+          <tr>
+            <td>
+              {mine.length ? mine.map((g) => g.name).join(", ") : <span className="grey">No groups</span>}
+            </td>
+          </tr>
+        ) : (
+          <tr>
+            <td>
+              {error && <div className="error">{error}</div>}
+              {all.length === 0 && <p className="small">You have no groups yet.</p>}
+              {all.map((g) => (
+                <label key={g.id} style={{ display: "block" }}>
+                  <input
+                    type="checkbox"
+                    checked={draft.includes(g.id)}
+                    onChange={(e) => setDraft(e.target.checked ? [...draft, g.id] : draft.filter((x) => x !== g.id))}
+                  />{" "}
+                  {g.name}
+                </label>
+              ))}
+              {all.length > 0 && <input type="button" className="btn" id="overview_groups_save" value="Save" onClick={save} />}{" "}
+              <a href="#" onClick={(e) => { e.preventDefault(); setDraft(null); setError(null); }}>Cancel</a>
+            </td>
+          </tr>
+        )}
         <tr>
           <td>
-            <a id="edit_notes_link" href="#" onClick={(e) => e.preventDefault()}>» edit</a>
+            {draft == null && (
+              <>
+                <a id="overview_groups_edit" href="#" onClick={(e) => { e.preventDefault(); setDraft(mine.map((g) => g.id)); }}>» edit</a>{" "}
+              </>
+            )}
+            <a id="overview_groups_manage" href={hashOf("overview_villages:groups")} onClick={(e) => go(e, "overview_villages:groups")}>» manage groups</a>
           </td>
         </tr>
       </tbody>
@@ -507,10 +643,8 @@ function Notes() {
   );
 }
 
-const displayName = (v) => `${v.name} (${v.x}|${v.y}) ${continentOf(v)}`;
-
 /* ---------- page ---------- */
-export function OverviewScreen({ village, villages = [], go, onBuild, busy, onCancelBuild, fetchedAt }) {
+export function OverviewScreen({ village, go, onBuild, busy, onCancelBuild, onRenameCommand, groups, fetchedAt }) {
   const [visual, setVisualState] = useState(() => lsGet("twlan_ov_visual", true));
   const [showLevels, setShowLevelsState] = useState(() => lsGet("twlan_ov_labels", true));
   const [order, setOrder] = useState(() => lsGet("twlan_ov_order", DEFAULT_ORDER));
@@ -528,12 +662,11 @@ export function OverviewScreen({ village, villages = [], go, onBuild, busy, onCa
 
   const levels = sceneLevels(village);
   const ctx = { village, fetchedAt: fetchedAt ?? Date.now() };
-  const byName = (name) => villages.find((v) => v.name === name);
-  const nameOf = (name) => {
-    const v = byName(name);
-    return v ? displayName(v) : name;
-  };
-  const own = [...village.outgoingMovements, ...village.incomingMovements].map((m) => ({ ...m, ...commandInfo(m, nameOf) }));
+  const commands = [...village.outgoingMovements, ...village.incomingMovements]
+    .map((m) => ({ ...m, ...commandInfo(m) }))
+    .sort((a, b) => new Date(a.arrivesAt) - new Date(b.arrivesAt));
+  const own = commands.filter(isOwnCommand);
+  const incoming = commands.filter((m) => !isOwnCommand(m));
 
   // widget id -> { active, body } | null (null = the original's template renders nothing -> widget is skipped)
   const widget = (id) => {
@@ -556,9 +689,9 @@ export function OverviewScreen({ village, villages = [], go, onBuild, busy, onCa
           ),
         };
       case "outgoingUnits":
-        return own.length > 0 ? { active: true, body: <Commands rows={own} go={go} /> } : null;
+        return own.length > 0 ? { active: true, body: <Commands rows={own} go={go} title="Own commands" onRename={onRenameCommand} /> } : null;
       case "incomingUnits":
-        return null;
+        return incoming.length > 0 ? { active: true, body: <Commands rows={incoming} go={go} title="Incoming troops" onRename={onRenameCommand} /> } : null;
       case "prod":
         return { active: true, body: <Prod village={village} /> };
       case "units":
@@ -567,10 +700,12 @@ export function OverviewScreen({ village, villages = [], go, onBuild, busy, onCa
         return (village.buildQueue ?? []).length > 0
           ? { active: true, body: <BuildQueue village={village} onCancelBuild={onCancelBuild} /> }
           : { active: false };
+      case "groups":
+        return groups ? { active: true, body: <Groups village={village} groups={groups} go={go} /> } : { active: false };
       case "notes":
-        return { active: true, body: <Notes /> };
+        return { active: true, body: <Notes villageId={village.id} /> };
       default:
-        return { active: false }; // newbie, loyalty, belief, flags, groups
+        return { active: false }; // newbie, loyalty, belief, flags
     }
   };
 

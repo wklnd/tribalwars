@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { levelOf } from "./data";
 import { recruitFactor } from "./bonus";
 import { continentOf } from "./map";
+import { newTabClick } from "./nav";
 
 const UNIT_DATA = [
  {
@@ -267,31 +268,67 @@ export function unitsAtHome(village) {
   return out;
 }
 
-// units currently away (outgoing attacks + returning troops)
+// units currently away: on the road (outgoing attacks/support, returning troops) and stationed as support in other villages
 export function unitsAway(village) {
   const out = {};
   for (const u of UNIT_LIST) out[u.id] = 0;
-  for (const m of [...(village.outgoingMovements ?? []), ...(village.incomingMovements ?? [])]) {
-    if (m.type === "SUPPORT_IN" || m.type === "INCOMING_ATTACK") continue; // on their way to this village, from another one of the player's
-    for (const [type, count] of Object.entries(m.units ?? {})) {
+  const add = (units) => {
+    for (const [type, count] of Object.entries(units ?? {})) {
       const id = TYPE_TO_ID[type];
       if (id) out[id] += count;
     }
+  };
+  for (const m of [...(village.outgoingMovements ?? []), ...(village.incomingMovements ?? [])]) {
+    if (m.type === "SUPPORT_IN" || m.type === "INCOMING_ATTACK") continue; // on their way to this village, from another one of the player's
+    add(m.units);
   }
+  for (const army of village.supporting ?? []) add(army.units);
   return out;
 }
 
 // seconds a march takes from `from` to `to` (backend: MovementService.travelSeconds): minutes per field = 1 / (speed * 60),
 // the slowest unit sets the pace, the world speed divides it
+/* Points morale in percent, the backend's BattleCalculator.morale (the original's 3 * defender/attacker + 0.3, 30..100). */
+export function morale(attackerPoints, defenderPoints) {
+  if (attackerPoints <= 0 || defenderPoints >= attackerPoints) return 100;
+  return Math.round(Math.max(0.3, Math.min(1, 0.3 + (3 * defenderPoints) / attackerPoints)) * 100);
+}
+
+/* The morale an attack from `village` on `target` (an entry of the map's village list) would fight with. Barbarians,
+   own villages and worlds with morale off never weaken an attack. */
+export function moraleAgainst(village, villages, target) {
+  if (!village.moraleOn || !target || target.ownerType !== "PLAYER") return 100;
+  const mine = new Set((village.myVillages ?? []).map((v) => v.id));
+  if (mine.has(target.id)) return 100;
+  let attacker = 0;
+  let defender = 0;
+  for (const v of villages) {
+    if (mine.has(v.id)) attacker += v.points;
+    else if (v.ownerType === "PLAYER" && v.ownerName === target.ownerName) defender += v.points;
+  }
+  return morale(attacker, defender);
+}
+
 export function travelSeconds(from, to, unitIds, worldSpeed = 1) {
   const dist = Math.hypot(from.x - to.x, from.y - to.y);
   const slowest = Math.max(...unitIds.map((id) => Math.round(1 / (UNIT_BY_ID[id].speed * 60))));
   return Math.max(1, Math.round((dist * slowest * 60) / (worldSpeed || 1)));
 }
 
-// icon + text of one of the player's own commands (backend movement types ATTACKING / SUPPORTING / RETURNING / SUPPORT_IN)
-export function commandInfo(m, nameOf) {
-  const name = nameOf(m.otherVillageName);
+// icon + text of one of the player's own commands (backend movement types ATTACKING / SUPPORTING / RETURNING / SUPPORT_IN).
+// The movement carries the other village's coordinates itself: matching by name picks the wrong "Abandoned Camp".
+// icon + name of a command in the lists; the name the player gave it (m.label) wins over the default one
+export function commandInfo(m) {
+  const info = defaultCommandInfo(m);
+  return m.label ? { ...info, label: m.label } : info;
+}
+
+export const isOutgoingCommand = (m) => m.type === "SUPPORTING" || m.type === "ATTACKING";
+// "Own commands" = the player's own troops on the road (out and back home); the rest is "Incoming troops" (#84)
+export const isOwnCommand = (m) => isOutgoingCommand(m) || m.type === "RETURNING";
+
+function defaultCommandInfo(m) {
+  const name = villageDisplayName({ name: m.otherVillageName, x: m.otherX, y: m.otherY });
   if (m.type === "SUPPORTING") return { icon: "support", label: `Support for ${name}` };
   if (m.type === "SUPPORT_IN") return { icon: "support", label: `Support from ${name}` };
   if (m.type === "INCOMING_ATTACK") return { icon: "attack", label: `Attack from ${name}` };
@@ -337,6 +374,7 @@ export function useHashNav(screenName, go) {
   const [, force] = useState(0);
   const parts = hashParts();
   const navigate = (e, target) => {
+    if (newTabClick(e)) return;
     if (e) e.preventDefault();
     if (go) go(null, target);
     else setHashTarget(target);
@@ -347,6 +385,7 @@ export function useHashNav(screenName, go) {
 
 // cross-screen navigation (App's go() when available, otherwise hash + reload)
 export function navigateTo(e, target, go) {
+  if (newTabClick(e)) return;
   if (e) e.preventDefault();
   if (go) return go(null, target);
   setHashTarget(target);
@@ -413,10 +452,14 @@ export function isResearched(village, id) {
   return entry ? entry.researched : true;
 }
 
-/* Seconds per unit. The backend (TrainService) shortens the base time by 2% per level of the unit's own
-   recruit building (Barracks / Stable / Workshop) and by the village's bonus, if it has a recruiting one. */
+/* Seconds per unit, as the backend (TrainService.recruitFactor) counts it: base * 2/3 / 1.06^level of the unit's own
+   recruit building (Barracks / Stable / Workshop), shortened by the village's bonus if it has a recruiting one. */
 export function recruitSeconds(village, id) {
   const level = reqLevel(village, UNIT_RECRUIT[id].building);
   const bonus = recruitFactor(village.bonus, UNIT_RECRUIT[id].building); // bonus village: faster in its barracks / stable / workshop
-  return Math.max(1, Math.round((UNIT_RECRUIT[id].time * Math.max(0.1, 1 - level * 0.02) * bonus) / (village.worldSpeed || 1)));
+  return Math.max(1, Math.round((UNIT_RECRUIT[id].time * (2 / 3) / Math.pow(1.06, level) * bonus) / (village.worldSpeed || 1)));
 }
+
+/* An own attack or support can be called off until its `cancelUntil` (MovementService.cancelUntil: 10 minutes after
+   sending, divided by the world speed, at least 1 minute). */
+export const cancellableUntil = (m, now) => (m.cancelUntil && new Date(m.cancelUntil).getTime() > now ? m.cancelUntil : null);
