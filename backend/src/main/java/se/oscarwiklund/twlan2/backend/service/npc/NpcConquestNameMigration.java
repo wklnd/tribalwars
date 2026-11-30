@@ -16,10 +16,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 // One-time (#128): villages NPCs conquered before they renamed their conquests still carry the old owner's name
-// ("<player>'s village", "Abandoned Camp"). Each gets the NPC's next name from NpcVillageNames, oldest village first.
+// ("<player>'s village", "Abandoned Camp"). Each gets the NPC's next name from NpcVillageNames, oldest village first,
+// numbered per world. Names somebody chose (in the admin panel, or a player before it was conquered) are kept.
 @Component
 public class NpcConquestNameMigration implements CommandLineRunner {
 
@@ -45,16 +48,21 @@ public class NpcConquestNameMigration implements CommandLineRunner {
         if (marks.existsById(MARK)) return;
         int renamed = 0;
         for (Account npc : accounts.findByNpc(true)) {
-            List<Village> owned = villages.findByOwner(npc).stream().sorted(Comparator.comparing(Village::getId)).toList();
-            Set<String> inUse = new HashSet<>();
-            for (Village v : owned) if (NpcVillageNames.isOwnName(npc, v.getName())) inUse.add(v.getName());
-            for (Village v : owned) {
-                if (NpcVillageNames.isOwnName(npc, v.getName())) continue;
-                String name = NpcVillageNames.nextFor(npc, inUse);
-                inUse.add(name);
-                v.setName(name);
-                villages.save(v);
-                renamed++;
+            // numbered per world, like ConquestService does
+            Map<Long, List<Village>> byWorld = villages.findByOwner(npc).stream()
+                    .sorted(Comparator.comparing(Village::getId))
+                    .collect(Collectors.groupingBy(v -> v.getWorld() == null ? -1L : v.getWorld().getId()));
+            for (List<Village> owned : byWorld.values()) {
+                Set<String> inUse = new HashSet<>();
+                for (Village v : owned) if (NpcVillageNames.isOwnName(npc, v.getName())) inUse.add(v.getName());
+                for (Village v : owned) {
+                    if (NpcVillageNames.isOwnName(npc, v.getName()) || !NpcVillageNames.isDefaultName(v.getName())) continue;
+                    String name = NpcVillageNames.nextFor(npc, inUse);
+                    inUse.add(name);
+                    v.setName(name);
+                    villages.save(v);
+                    renamed++;
+                }
             }
         }
         marks.save(new MigrationMark(MARK));

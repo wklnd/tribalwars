@@ -98,7 +98,7 @@ public class ConquestService {
         });
         Account previous = village.getOwner();
         if (conqueror != null && conqueror.isNpc() && !NpcVillageNames.isOwnName(conqueror, village.getName())) { // players name their own (#128)
-            List<String> inUse = villages.findByOwner(conqueror).stream().map(Village::getName).toList();
+            List<String> inUse = villages.findByWorldAndOwner(village.getWorld(), conqueror).stream().map(Village::getName).toList();
             village.setName(NpcVillageNames.nextFor(conqueror, inUse));
         }
         village.setOwner(conqueror);

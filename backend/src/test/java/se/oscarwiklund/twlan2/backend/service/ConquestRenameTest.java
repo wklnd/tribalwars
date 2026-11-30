@@ -110,4 +110,27 @@ class ConquestRenameTest {
         migration.run(); // marked done: nothing changes
         assertEquals("Old name", nameOf(taken));
     }
+
+    @Test
+    void migrationKeepsChosenNamesAndNumbersPerWorld() {
+        Account npc = account("Hilda Marsh", true);
+        worlds.joinWorld(world, npc);
+        Village fortress = playerVillage("s"), taken = playerVillage("t");
+        fortress.setName("Fortress"); // named on purpose in the admin panel
+        for (Village v : new Village[] {fortress, taken}) {
+            v.setOwner(npc);
+            villages.save(v);
+        }
+        World other = worlds.createWorld("rename-test-2", 1);
+        worlds.joinWorld(other, npc);
+        Village elsewhere = worlds.joinWorld(other, account("u-" + System.nanoTime(), false));
+        elsewhere.setOwner(npc);
+        villages.save(elsewhere);
+
+        marks.deleteById("npc-village-names-1");
+        migration.run();
+        assertEquals("Fortress", nameOf(fortress));
+        assertEquals("Hilda Marsh's village 2", nameOf(taken));
+        assertEquals("Hilda Marsh's village 2", nameOf(elsewhere)); // its own numbering in the other world
+    }
 }

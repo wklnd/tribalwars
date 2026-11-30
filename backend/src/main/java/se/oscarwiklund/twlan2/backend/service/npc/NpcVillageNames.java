@@ -34,6 +34,12 @@ public final class NpcVillageNames {
         return name.equals(numbered(npc.getUsername(), n));
     }
 
+    // A name nobody chose: some owner's default ("<name>'s village[ N]") or a barbarian camp. Anything else was
+    // given on purpose (by a player or in the admin panel) and is left alone.
+    public static boolean isDefaultName(String name) {
+        return name != null && ("Abandoned Camp".equals(name) || OWN.matcher(name).matches());
+    }
+
     static String numbered(String owner, int n) {
         String tail = SUFFIX + (n == 1 ? "" : " " + n);
         int room = MAX_LENGTH - tail.length();
