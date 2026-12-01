@@ -231,6 +231,7 @@ public class AdminService {
         stats.deleteWorldData(w.getId());
         nobles.deleteWorldData(w.getId());
         farm.deleteWorldData(w.getId());
+        for (String t : List.of("inventory_item", "inventory_change", "daily_bonus")) jdbc.update("DELETE FROM " + t + " WHERE world_id = ?", w.getId());
         worlds.delete(w);
     }
 
@@ -647,6 +648,7 @@ public class AdminService {
         stats.deleteAccountData(a.getId());
         nobles.deleteAccountData(a.getId());
         farm.deleteAccountData(a.getId());
+        for (String t : List.of("inventory_item", "inventory_change", "daily_bonus")) jdbc.update("DELETE FROM " + t + " WHERE account_id = ?", a.getId());
         npcProfiles.deleteAccountData(a.getId());
         npcLog.deleteAccountData(a.getId());
         npcIntel.deleteAccountData(a.getId());

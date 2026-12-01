@@ -5,6 +5,7 @@ import se.oscarwiklund.twlan2.backend.repo.*;
 import se.oscarwiklund.twlan2.backend.service.AuthService;
 import se.oscarwiklund.twlan2.backend.service.BuildService;
 import se.oscarwiklund.twlan2.backend.service.GameSettings;
+import se.oscarwiklund.twlan2.backend.service.InventoryService;
 import se.oscarwiklund.twlan2.backend.service.MailService;
 import se.oscarwiklund.twlan2.backend.service.MarketService;
 import se.oscarwiklund.twlan2.backend.service.MovementService;
@@ -52,6 +53,7 @@ public class GameFacade {
     private final SupportService supportService;
     private final ForumService forumService;
     private final MailService mailService;
+    private final InventoryService inventoryService;
     private final MarketService marketService;
     private final VictoryService victoryService;
 
@@ -61,7 +63,9 @@ public class GameFacade {
                        CombatReportRepository combatReportRepository, VillageService villageService,
                        GameSettings settings, WorldRepository worldRepository, TrainService trainService,
                        PaladinProfileRepository paladinProfileRepository, NobleService nobleService,
-                       ResearchService researchService, SupportService supportService, ForumService forumService, MarketService marketService, MailService mailService, VictoryService victoryService) {
+                       ResearchService researchService, SupportService supportService, ForumService forumService, MarketService marketService, MailService mailService, VictoryService victoryService,
+                       InventoryService inventoryService) {
+        this.inventoryService = inventoryService;
         this.victoryService = victoryService;
         this.marketService = marketService;
         this.forumService = forumService;
@@ -232,7 +236,9 @@ public class GameFacade {
                 (int) mailService.unreadCount(village.getOwner(), village.getWorld()),
                 bonusCode(village),
                 worldVictoryDto(village.getWorld()),
-                village.getWorld() == null ? 1000 : (int) WorldSettings.number(village.getWorld(), "mapSize")
+                village.getWorld() == null ? 1000 : (int) WorldSettings.number(village.getWorld(), "mapSize"),
+                (int) inventoryService.newCount(village.getOwner(), village.getWorld()),
+                village.getItemBoosts() == null ? 0 : village.getItemBoosts()
         );
     }
 

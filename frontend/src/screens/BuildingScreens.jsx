@@ -498,7 +498,7 @@ function PitBody({ village, id, level }) {
   const local = Math.round(pitProduction(level) * speed);
   const next = Math.round(pitProduction(level + 1) * speed);
   const total = Math.round(village[key]);
-  const nextTotal = Math.round(pitProduction(level + 1) * speed * productionFactor(village.bonus, res)); // a bonus village's extra grows with it
+  const nextTotal = Math.round(pitProduction(level + 1) * speed * productionFactor(village, res)); // a bonus village's extra grows with it
   return (
     <table className="vis" cellSpacing="1" cellPadding="3">
       <tbody>
@@ -570,7 +570,7 @@ function FarmBody({ village, level }) {
               <td>{`Maximum population on level ${level + 1} `}</td>
               <td>
                 <b>
-                  <GreyNum n={Math.floor(farmCapacityAt(level + 1) * populationFactor(village.bonus))} />
+                  <GreyNum n={Math.floor(farmCapacityAt(level + 1) * populationFactor(village))} />
                 </b>
               </td>
             </tr>
@@ -629,7 +629,7 @@ function StorageBody({ village, level }) {
               <td>{`Storage capacity on level ${level + 1} `}</td>
               <td>
                 <b>
-                  <GreyNum n={Math.round(warehouseCapacityAt(level + 1) * capacityFactor(village.bonus))} />
+                  <GreyNum n={Math.round(warehouseCapacityAt(level + 1) * capacityFactor(village))} />
                 </b>
               </td>
             </tr>

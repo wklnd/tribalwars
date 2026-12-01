@@ -222,6 +222,14 @@ export const api = {
   forumEditPost: (id, body) => request("/tribe/forum/posts/" + id, { method: "PUT", body: JSON.stringify({ body }) }),
   forumDeletePost: (id) => request("/tribe/forum/posts/" + id, { method: "DELETE" }),
 
+  // ---- inventory + daily bonus
+  inventory: () => request("/inventory"),
+  inventoryChanges: () => request("/inventory/changes"),
+  inventorySeen: (code) => request("/inventory/seen", { method: "POST", body: JSON.stringify({ code }) }),
+  inventoryUse: (code) => request("/inventory/use", { method: "POST", body: JSON.stringify({ code }) }),
+  dailyBonus: () => request("/daily-bonus"),
+  openChest: (day) => request("/daily-bonus/" + day, { method: "POST" }),
+
   // ---- mail
   mailInbox: (folder = 0, page = 0) => request("/mail?folder=" + folder + "&page=" + page),
   mailUnread: () => request("/mail/unread"),

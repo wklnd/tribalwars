@@ -30,6 +30,7 @@ import { ProfileScreen } from "./screens/ProfileScreen";
 import { StatsScreen } from "./screens/StatsScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { MailScreen } from "./screens/MailScreen";
+import { InventoryScreen } from "./screens/InventoryScreen";
 import { AchievementsScreen } from "./screens/achievements/AchievementsScreen";
 import { AchievementToasts } from "./screens/achievements/AchievementToasts";
 
@@ -449,6 +450,7 @@ export default function App() {
   else if (screenName === "info_player" && (!mode || mode.startsWith("p_")))
     content = <ProfileScreen name={mode ? mode.slice(2) : undefined} go={go} />;
   else if (screenName === "mail") content = <MailScreen mode={mode} go={go} />;
+  else if (screenName === "inventory") content = <InventoryScreen mode={mode} go={go} onChanged={refreshVillage} />;
   else if (screenName === "info_player" && mode === "block") content = <SettingsScreen mode="block" go={go} />;
   else if (screenName === "settings") content = <SettingsScreen mode={mode} go={go} />;
   else if (screenName === "ally") content = <AllyScreen village={village} mode={mode} go={go} />;
@@ -502,7 +504,7 @@ export default function App() {
             <td className="topbar left" />
             <td className="topbar center">
               <ErrorBoundary resetKey={fetchedAt} fallback={() => null}>
-                <TopMenu go={go} unreadReports={unreadReports} newForumPost={village?.newForumPost ?? false} newMails={village?.newMails ?? 0} points={standing.points} rank={standing.rank} />
+                <TopMenu go={go} unreadReports={unreadReports} newForumPost={village?.newForumPost ?? false} newMails={village?.newMails ?? 0} newItems={village?.newItems ?? 0} points={standing.points} rank={standing.rank} />
               </ErrorBoundary>
             </td>
             <td className="topbar right" />

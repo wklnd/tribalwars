@@ -95,30 +95,30 @@ public enum BonusType {
         return 1.0;
     }
 
-    // ---- the same for a village (1 without a bonus) ----------------------------------------------------------------------------
+    // ---- the same for a village (1 without a bonus), times the inventory boosts it carries (ItemType) ----------------------------------------------------------------------------
 
     public static double productionFactor(Village v, BuildingType producer) {
         BonusType b = of(v);
-        return b == null ? 1.0 : b.production(producer);
+        return (b == null ? 1.0 : b.production(producer)) * ItemType.production(v, producer);
     }
 
     public static double capacityFactor(Village v) {
         BonusType b = of(v);
-        return b == null ? 1.0 : b.capacity();
+        return (b == null ? 1.0 : b.capacity()) * ItemType.capacity(v);
     }
 
     public static double merchantFactor(Village v) {
         BonusType b = of(v);
-        return b == null ? 1.0 : b.merchants();
+        return (b == null ? 1.0 : b.merchants()) * ItemType.capacity(v);
     }
 
     public static double populationFactor(Village v) {
         BonusType b = of(v);
-        return b == null ? 1.0 : b.population();
+        return (b == null ? 1.0 : b.population()) * ItemType.population(v);
     }
 
     public static double recruitTimeFactor(Village v, BuildingType recruitBuilding) {
         BonusType b = of(v);
-        return b == null ? 1.0 : b.recruitTime(recruitBuilding);
+        return (b == null ? 1.0 : b.recruitTime(recruitBuilding)) * ItemType.recruitTime(v, recruitBuilding);
     }
 }

@@ -83,6 +83,7 @@ export const MENU = [
     children: [
       ["__player__", "info_player", "badge"],
       ["inventory", "inventory", "badge badge-inventory"],
+      ["Daily Bonus", "inventory:daily", "badge"],
       ["achievements", "info_player:awards", "badge"],
       ["statistics", "info_player:stats_own", "badge"],
       ["Friends", "buddies", "badge badge-buddy"],
@@ -109,7 +110,7 @@ export const MENU = [
   },
 ];
 
-export function DropDown({ items, go, playerName }) {
+export function DropDown({ items, go, playerName, newItems = 0 }) {
   return (
     <table cellSpacing="0" className="menu_column">
       <tbody>
@@ -118,7 +119,7 @@ export function DropDown({ items, go, playerName }) {
             <td className="menu-column-item">
               <a href={hashOf(target)} onClick={(e) => go(e, target)}>
                 {label === "__player__" ? playerName : label}
-                {badge && <span className={badge}> </span>}
+                {badge && <span className={badge}>{badge.includes("badge-inventory") && newItems ? ` (${newItems})` : " "}</span>}
               </a>
             </td>
           </tr>
@@ -134,7 +135,7 @@ export function DropDown({ items, go, playerName }) {
   );
 }
 
-export function TopMenu({ go, unreadReports = 0, newForumPost = false, newMails = 0, points, playerName = PLAYER_NAME, rank = 1 }) {
+export function TopMenu({ go, unreadReports = 0, newForumPost = false, newMails = 0, newItems = 0, points, playerName = PLAYER_NAME, rank = 1 }) {
   return (
     <div id="topContainer">
       <table id="topTable" style={{ textAlign: "center" }} cellSpacing="0">
@@ -158,12 +159,12 @@ export function TopMenu({ go, unreadReports = 0, newForumPost = false, newMails 
                                 <span className="icon header new_post" title="New posts in the tribal forum" />
                               </a>
                             </div>
-                            <DropDown items={item.children} go={go} playerName={playerName} />
+                            <DropDown items={item.children} go={go} playerName={playerName} newItems={newItems} />
                           </td>
                         );
                       }
                       const dropdown = !item.ally && item.children && (
-                        <DropDown items={item.children} go={go} playerName={playerName} />
+                        <DropDown items={item.children} go={go} playerName={playerName} newItems={newItems} />
                       );
                       if (item.ranking) {
                         return (

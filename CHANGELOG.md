@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-01
+- Added an inventory and a daily login bonus. Chests drop resource packages and village boosts.
 - Screenshots in the README.
 - Version tags now create a GitHub release.
 - GitHub Actions builds and publishes a Docker image.

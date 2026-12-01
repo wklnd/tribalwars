@@ -16,14 +16,27 @@ export const BONUS = {
 
 export const bonusOf = (code) => (code ? BONUS[code] ?? null : null);
 
-/* The factor a bonus puts on the time to recruit in the given building (1 = none). */
-export function recruitFactor(code, building) {
-  const r = bonusOf(code)?.recruit;
-  return r && r.building === building ? r.factor : 1;
-}
+/* Permanent inventory boosts of a village: bit (ItemType.bit on the backend) -> effect; they multiply with the bonus. */
+const ITEM_BOOSTS = [
+  { population: 1.1 },
+  { production: { wood: 1.1 } },
+  { production: { stone: 1.1 } },
+  { production: { iron: 1.1 } },
+  { production: { wood: 1.03, stone: 1.03, iron: 1.03 } },
+  { recruit: { building: "barracks", factor: 1 / 1.1 } },
+  { recruit: { building: "stable", factor: 1 / 1.1 } },
+  { recruit: { building: "garage", factor: 1 / 1.1 } },
+  { capacity: 1.25 },
+];
 
-/* The factor a bonus puts on one resource's production (res: wood / stone / iron) and on the warehouse (1 = none). */
-export const productionFactor = (code, res) => bonusOf(code)?.production?.[res] ?? 1;
-export const capacityFactor = (code) => bonusOf(code)?.capacity ?? 1;
-/* The factor a bonus puts on the farm's population (1 = none), like BonusType.populationFactor. */
-export const populationFactor = (code) => bonusOf(code)?.population ?? 1;
+// the village's bonus and boosts, as a list of effects
+const effects = (village) => [bonusOf(village?.bonus), ...ITEM_BOOSTS.filter((_, bit) => (village?.itemBoosts ?? 0) & (1 << bit))].filter(Boolean);
+
+/* The factor on the time to recruit in the given building (1 = none). */
+export const recruitFactor = (village, building) =>
+  effects(village).reduce((f, e) => (e.recruit?.building === building ? f * e.recruit.factor : f), 1);
+
+/* The factor on one resource's production (res: wood / stone / iron), the warehouse and the farm (1 = none). */
+export const productionFactor = (village, res) => effects(village).reduce((f, e) => f * (e.production?.[res] ?? 1), 1);
+export const capacityFactor = (village) => effects(village).reduce((f, e) => f * (e.capacity ?? 1), 1);
+export const populationFactor = (village) => effects(village).reduce((f, e) => f * (e.population ?? 1), 1);
