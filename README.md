@@ -74,6 +74,16 @@ TWLAN2/
 └── docker-compose.yml
 ```
 
+## Run with Docker
+
+```bash
+docker run -d --name twlan2 -p 8080:8080 -v twlan2:/data --restart unless-stopped ghcr.io/wklnd/tribalwars
+```
+
+Open **http://localhost:8080**. The first account you register becomes the admin. The world is saved in the `twlan2` volume; back it up before updating (`docker pull ghcr.io/wklnd/tribalwars`, then recreate the container with the same volume).
+
+`-p 8080:8080` lets others on your LAN join. To keep it to your own computer use `-p 127.0.0.1:8080:8080`. Don't expose it to the internet.
+
 ## Running Locally
 
 Start the backend:
