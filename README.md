@@ -26,6 +26,16 @@ Multiple worlds can run side by side, each with its own speed and population. AI
 
 The game follows the original Tribal Wars systems and mechanics as closely as practical / possible, while the implementation itself is built entirely from scratch.
 
+## Screenshots
+
+| Village                                           | Map                                      |
+| ------------------------------------------------- | ---------------------------------------- |
+| ![Village overview](docs/screenshots/village.jpg) | ![Map](docs/screenshots/map.jpg)         |
+| **Rally point**                                   | **Ranking**                              |
+| ![Rally point](docs/screenshots/rally-point.jpg)  | ![Ranking](docs/screenshots/ranking.jpg) |
+
+![Admin panel](docs/screenshots/admin.png)
+
 ## Features
 
 * Multiple worlds running independently at different speeds

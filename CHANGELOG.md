@@ -1,0 +1,18 @@
+# Changelog
+
+## 2026-12-01
+- Screenshots in the README.
+- Version tags now create a GitHub release.
+- GitHub Actions builds and publishes a Docker image.
+
+## 2026-11-30
+- NPC villages you renamed in the admin panel keep their name after a conquest.
+- Fixed some lag: API responses no longer wait for the game lock.
+- Tests use an in-memory database, so they can't touch the real save anymore.
+- Merged a batch of fixes from the EmboxCopilotAccount fork.
+- Maps can be bigger than 1000x1000 now.
+- README has contribution guidelines.
+
+## 2026-11-26
+- Less lag from the NPC market and stats snapshots.
+- Switching villages quickly no longer jumps back to the one you left.
