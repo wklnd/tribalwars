@@ -132,6 +132,21 @@ class AttackDeclaresWarTest {
     }
 
     @Test
+    void noPeaceWhileAttacksAreOnTheWay() {
+        world.getSettings().put("warPeaceHours", "0");
+        movementService.sendAttack(humanHome, mateHome, Map.of(UnitType.AXE, 10)); // war on mate
+        Movement m = movementService.sendAttack(humanHome, npcHome, Map.of(UnitType.AXE, 10)); // its tribe-mate counts too
+        movements.findAll().stream().filter(x -> x.getTargetVillage().equals(mateHome)).forEach(x -> x.setArrivesAt(Instant.now().minusSeconds(1)));
+        tick.tick();
+        var e = assertThrows(IllegalArgumentException.class, () -> wars.makePeace(human, mate.getUsername(), world));
+        assertTrue(e.getMessage().contains("attacks on the way"));
+        m.setArrivesAt(Instant.now().minusSeconds(1));
+        tick.tick();
+        wars.makePeace(human, mate.getUsername(), world);
+        assertNull(wars.standing(human, mate, world));
+    }
+
+    @Test
     void npcsDeclareNothing() {
         movementService.sendAttack(npcHome, humanHome, Map.of(UnitType.SCOUT, 1));
         assertTrue(rows.findByWorldId(world.getId()).isEmpty());

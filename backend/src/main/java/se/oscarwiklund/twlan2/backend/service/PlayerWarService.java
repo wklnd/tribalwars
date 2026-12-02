@@ -172,6 +172,12 @@ public class PlayerWarService {
         if (Instant.now().isBefore(from)) {
             throw new PeaceTooEarlyException("Peace with " + npc.getUsername() + " is not possible yet.", from);
         }
+        // else attacks sent during the war would land in peace, and nothing would answer them
+        Set<Long> side = sides(List.of(w.getNpcAccountId()), world).get(w.getNpcAccountId());
+        if (movements.countFromOwnerTo(player.getId(), side, MovementType.ATTACK) > 0) {
+            throw new IllegalArgumentException("You still have attacks on the way to " + npc.getUsername() + (side.size() > 1 ? " and its tribe" : "")
+                    + ": call them off or let them land before making peace.");
+        }
         wars.delete(w);
         npcLog.add(world, npc, null, "WAR", player.getUsername() + " made peace with " + npc.getUsername());
     }

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-02
+- Peace with an NPC is only possible once your attacks on it have landed or been called off.
 - Attacking an NPC of your own tribe gets you a warning, then kicked; NPCs you are at war with fight back even under a pact.
 - Only the admin can open new worlds.
 - Attacking your own villages no longer earns achievements.
