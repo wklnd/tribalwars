@@ -5,12 +5,10 @@ import se.oscarwiklund.twlan2.backend.repo.WorldRepository;
 import se.oscarwiklund.twlan2.backend.service.WorldService;
 import se.oscarwiklund.twlan2.backend.service.WorldSettings;
 import se.oscarwiklund.twlan2.backend.service.VictoryService;
-import se.oscarwiklund.twlan2.backend.web.dto.CreateWorldRequest;
 import se.oscarwiklund.twlan2.backend.web.dto.WorldDto;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -31,12 +29,6 @@ public class WorldController {
     @GetMapping("/api/worlds")
     public List<WorldDto> worlds() {
         return worldRepository.findAllByOrderByIdAsc().stream().map(this::toDto).toList();
-    }
-
-    // Also creates the caller's start village and a barbarian village in it.
-    @PostMapping("/api/worlds")
-    public WorldDto create(@RequestBody CreateWorldRequest request) {
-        return toDto(worldService.createWorld(request.name(), request.speed()));
     }
 
     // Like the original's "Do you want to join ...?" page.

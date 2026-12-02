@@ -112,7 +112,6 @@ export const api = {
   me: () => request("/auth/me"),
   joinWorld: (id) => request("/worlds/" + id + "/join", { method: "POST" }),
   getWorlds: () => request("/worlds"),
-  createWorld: (name, speed) => request("/worlds", { method: "POST", body: JSON.stringify({ name, speed }) }),
   getVillage: () => request("/village"),
   getVillages: () => request("/villages"),
   getVillageOverview: () => request("/overview/villages"),
