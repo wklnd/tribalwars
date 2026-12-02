@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-02
+- Attacking your own villages no longer earns achievements.
 - NPCs no longer pay more on the market than they get, and pay from their own stock.
 
 ## 2026-12-01
