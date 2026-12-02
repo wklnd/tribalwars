@@ -9,15 +9,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.*;
 
-// How an NPC village picks a fight: it looks at the villages in range, works out what it knows about each (a scouting report,
-// the result of its last battle there, or a guess from the village's points), lets AttackPlanner decide what to send
-// and sends it; when it does not know enough it sends scouts first. Farming NPCs return to targets that paid off and drop
-// those that did not, and a grudge (see NpcIntelService) pulls an NPC toward whoever hit it. All orders go through
-// MovementService, so the rules are the players' rules.
-// Real players are only attacked at war (PlayerWarService, #118): then every village of the enemy is a target at any
-// distance (the close ones first), the NPC acts on every step it gets, and a village near the enemy that cannot win
-// safely sends a full assault or saves up for one instead of scouting again and again. War attacks are paced: at most
-// warAttacksPerHour land on a player within any hour (WarPace, all NPCs together), none lands at night (warNoNightAttacks).
+// How an NPC village picks a fight. Barbarians are farmed by mood; accounts (players and NPCs) only by hostility
+// (NpcHostilityService): WATCH = scouted now and then, RAID = fought at any distance, CONQUER = noblemen too.
+// Attacks on players are paced (WarPace) and kept off the night (warNoNightAttacks). Orders go through MovementService.
 @Service
 public class NpcMilitary {
 
@@ -37,11 +31,13 @@ public class NpcMilitary {
     private final NpcLogService npcLog;
     private final GameSettings settings;
     private final WarPace pace;
+    private final NpcHostilityService hostility;
     // village -> the war target it is saving up for (so the NPC log notes it once, not on every step)
     private final Map<Long, Long> saving = new java.util.concurrent.ConcurrentHashMap<>();
 
     public NpcMilitary(UnitStockRepository unitStock, MovementService movementService,
-                       NpcIntelService intel, NpcLogService npcLog, GameSettings settings, WarPace pace) {
+                       NpcIntelService intel, NpcLogService npcLog, GameSettings settings, WarPace pace, NpcHostilityService hostility) {
+        this.hostility = hostility;
         this.unitStock = unitStock;
         this.movementService = movementService;
         this.intel = intel;
@@ -115,12 +111,18 @@ public class NpcMilitary {
                 (int) WorldSettings.number(world, "noblemanMaxDecrease"), false);
         boolean conquestReady = expansion != NpcDifficulty.Expansion.NONE && snobs >= need;
 
-        // war: the villages of the players at war with this NPC (or its tribe), the closest first, at any distance
+        // hostile accounts: RAID and up are fought (a pact is no shield), WATCH and up scouted now and then
         Tribe myTribe = view.tribeOf(me);
+        Map<Long, Double> hostile = view.hostilityOf(me.getId());
+        NpcArchetype.Traits traits = archetype.traits(me.getId());
         List<Village> war = new ArrayList<>();
-        // a war the player started outranks diplomacy: a NAP/partner tribe must not shield a player who attacks its NPCs
-        for (Village t : view.warTargets(me.getId())) {
-            if (!t.getId().equals(v.getId()) && !MovementService.isSameOwner(v, t) && !MovementService.underProtection(t)) war.add(t);
+        List<Village> watch = new ArrayList<>();
+        for (var e : hostile.entrySet()) {
+            if (e.getValue() < NpcHostilityService.WATCH) continue;
+            for (Village t : view.villagesOfOwner(e.getKey())) {
+                if (MovementService.isSameOwner(v, t) || MovementService.underProtection(t) || sameTribe(myTribe, t, view)) continue;
+                (e.getValue() >= NpcHostilityService.RAID ? war : watch).add(t);
+            }
         }
         war.sort(Comparator.comparingDouble(t -> distance(v, t)));
         if (war.size() > WAR_TARGETS) war = new ArrayList<>(war.subList(0, WAR_TARGETS));
@@ -129,15 +131,14 @@ public class NpcMilitary {
 
         double chance = d.raidChance() * archetype.drive() * (0.5 + skill);
         boolean mood = rnd.nextDouble() <= chance;
-        if (!conquestReady && !mood && !atWar) return; // at war it acts on every step (no mood roll; WarPace limits what lands)
+        if (!conquestReady && !mood && !atWar && watch.isEmpty()) return; // at war it acts on every step (no mood roll; WarPace limits what lands)
         boolean act = mood || rnd.nextDouble() < chance * 4; // a conquering NPC clears and scouts its target faster
         // raids on barbarians and NPCs (and conquests) keep their mood: a war does not make an NPC farm more
         boolean ordinary = (conquestReady || mood) && !(power < 400 && !(scoutOnlyPossible && power > 0) && !conquestReady);
-        if (!ordinary && !atWar) return;
+        if (!ordinary && !atWar && !(act && scoutOnlyPossible && !watch.isEmpty())) return;
 
         Map<Long, NpcIntel> known = intel.of(me.getId());
-        Map<Long, Double> grudges = d.retaliation() ? view.hostilityOf(me.getId()) : Map.of();
-        double range = (12 + 20 * archetype.drive()) * (grudges.isEmpty() ? 1 : 1.4);
+        double range = 12 + 20 * archetype.drive();
 
         double basicDefense = WorldSettings.number(world, "basicDefense");
         boolean moraleOn = !"off".equals(WorldSettings.get(world, "morale"));
@@ -149,20 +150,16 @@ public class NpcMilitary {
             List<Village> around = new ArrayList<>();
             for (Village t : view.near(v.getX(), v.getY(), range)) {
                 if (distance(v, t) > range) continue;
-                if (t.getOwner() != null && !t.getOwner().isNpc()) continue; // real players: only at war (below)
-                if (attackable(v, t, myTribe, view)) around.add(t);
+                if (t.getOwnerType() == OwnerType.BARBARIAN && attackable(v, t, myTribe, view)) around.add(t); // accounts: by hostility (below)
             }
             Collections.shuffle(around, rnd);
 
             for (Village t : around.subList(0, Math.min(10, around.size()))) {
                 boolean barbarian = t.getOwnerType() == OwnerType.BARBARIAN;
-                double grudge = t.getOwner() == null ? 0 : grudges.getOrDefault(t.getOwner().getId(), 0.0);
                 if (view.underAttack(t)) continue;
 
                 double w = barbarian ? 3.0 : 1.0;
                 if (BonusType.of(t) != null) w *= 2;                                                        // a bonus village is public knowledge (map popup) and worth having
-                if (relationTo(myTribe, t, view) == TribeRelation.Kind.ENEMY) w *= 3;
-                if (grudge > 0) w *= 1 + 4 * grudge;
                 NpcIntel i = known.get(t.getId());
                 if (d.farming() && i != null) {
                     if ("LOST".equals(i.getLastResult()) && i.getLosses() >= 2) w *= 0.2;                        // it hurt us here
@@ -232,16 +229,16 @@ public class NpcMilitary {
         boolean dayOnly = WorldSettings.bool(world, "warNoNightAttacks");
         for (Village t : war) {
             double dist = distance(v, t);
+            boolean human = !t.getOwner().isNpc();
             boolean last = view.villageCount(t.getOwner()) <= 1;
-            double grudge = grudges.getOrDefault(t.getOwner().getId(), 0.0);
+            double score = hostile.getOrDefault(t.getOwner().getId(), 0.0);
             // the close villages first by a big margin: x4.3 at 3 fields, x1.5 at 15, x0.67 at 30, x0.11 at 100
-            double w = d.humanWeight() * 6 * Math.pow(15 / (15 + dist), 2);
+            double w = (human ? d.humanWeight() : 1) * 6 * Math.pow(15 / (15 + dist), 2) * (1 + score / 2);
             if (BonusType.of(t) != null) w *= 2;
-            if (relationTo(myTribe, t, view) == TribeRelation.Kind.ENEMY) w *= 3;
-            if (grudge > 0) w *= 1 + 4 * grudge;
-            boolean conquerable = conquestReady && expansion.allows(false, true, last);
+            if (hostility.repelledRecently(me.getId(), t.getOwner().getId(), speed, now)) w *= 3; // its attack just failed: hit back now
+            boolean conquerable = conquestReady && traits.conquers() && score >= NpcHostilityService.CONQUER && expansion.allows(false, human, last);
             if (conquerable) w *= 2.5;
-            Candidate c = new Candidate(t, w, true, false, last);
+            Candidate c = new Candidate(t, w, human, false, last);
             NpcIntel i = known.get(t.getId());
 
             Map<UnitType, Integer> seen;
@@ -281,9 +278,10 @@ public class NpcMilitary {
 
             double loot = i != null && i.getWood() != null ? 0.9 * (i.getWood() + i.getClay() + i.getIron())
                     : i != null && i.getLastLoot() > 0 ? 0.8 * i.getLastLoot() : 300;
-            double morale = moraleOn ? BattleCalculator.morale(view.pointsOf(me), view.pointsOf(t.getOwner())) : 1;
+            double morale = moraleOn && human ? BattleCalculator.morale(view.pointsOf(me), view.pointsOf(t.getOwner())) : 1;
+            boolean night = dayOnly && human;
             if (conquerable && basis.equals("scouted") && seen.isEmpty()
-                    && !(dayOnly && landsAtNight(v, t, NOBLE, now)) && pace.allows(view, t.getOwner().getId(), arrival(v, t, NOBLE, now), now)) {
+                    && !(night && landsAtNight(v, t, NOBLE, now)) && paced(view, t, arrival(v, t, NOBLE, now), now)) {
                 var waves = ConquestPlan.waves(snobs, need, warArmy, seen, wall, basicDefense, nightFor(v, t, NOBLE, now), morale, margin);
                 if (waves != null) {
                     conquests.add(new Conquest(c, waves, c.weight()));
@@ -297,10 +295,11 @@ public class NpcMilitary {
                     basicDefense, n, morale, marginHere, lootHere, WAR_MAX_LOSS, wallHere > 0);
             var plan = atArrival(v, t, warArmy, now, strikeWith);
             if (plan != null) {
-                plan = dayOnly ? byDay(v, t, plan, now, strikeWith) : plan;
-                if (plan == null || !pace.allows(view, t.getOwner().getId(), arrival(v, t, plan.send(), now), now)) continue; // waits for the day / its turn
+                plan = night ? byDay(v, t, plan, now, strikeWith) : plan;
+                if (plan == null || !paced(view, t, arrival(v, t, plan.send(), now), now)) continue; // waits for the day / its turn
                 double travelHours = MovementService.travelSeconds(v, t, plan.send(), settings.travelSpeedOf(v)) / 3600.0;
-                warStrikes.add(new Strike(c, plan, "war, " + basis, w * (1 + Math.min(loot, plan.carry()) / 500.0) / (1 + travelHours)));
+                double away = basis.equals("scouted") && seen.isEmpty() ? 2 : 1; // its army is out: the moment to strike
+                warStrikes.add(new Strike(c, plan, "war, " + basis, away * w * (1 + Math.min(loot, plan.carry()) / 500.0) / (1 + travelHours)));
                 continue;
             }
             // too strong on what the scouts saw: it saves up instead of scouting it again each time the report goes stale
@@ -310,8 +309,8 @@ public class NpcMilitary {
                     morale, ASSAULT_KILL_SHARE, ASSAULT_POWER_SHARE);
             var all = atArrival(v, t, warArmy, now, assaultWith);
             if (all != null) {
-                all = dayOnly ? byDay(v, t, all, now, assaultWith) : all;
-                if (all == null || !pace.allows(view, t.getOwner().getId(), arrival(v, t, all.send(), now), now)) continue; // waits for the day / its turn
+                all = night ? byDay(v, t, all, now, assaultWith) : all;
+                if (all == null || !paced(view, t, arrival(v, t, all.send(), now), now)) continue; // waits for the day / its turn
                 double travelHours = MovementService.travelSeconds(v, t, all.send(), settings.travelSpeedOf(v)) / 3600.0;
                 assaults.add(new Strike(c, all, "war, full assault, " + basis, w / (1 + travelHours)));
             } else if (savingFor == null || w > savingFor.weight()) {
@@ -348,6 +347,20 @@ public class NpcMilitary {
         }
         saving.remove(v.getId());
 
+        // watched accounts: a look now and then (at most once a world day per village)
+        if (act && scoutOnlyPossible && !watch.isEmpty()) {
+            List<Village> stale = new ArrayList<>();
+            for (Village t : watch) {
+                NpcIntel i = known.get(t.getId());
+                if ((i == null || i.getSeenAt() == null || worldHours(i.getSeenAt(), now, speed) >= 24) && !scoutingAt(t, me, view)) stale.add(t);
+            }
+            if (!stale.isEmpty()) {
+                Village t = stale.get(rnd.nextInt(stale.size()));
+                sendScouts(v, me, t, Math.min(scouts, (int) Math.round(4 + 6 * skill)), view);
+                return;
+            }
+        }
+
         if (!ordinary || !act) return;
         if (!strikes.isEmpty()) {
             Strike s = rnd.nextDouble() < skill ? Collections.max(strikes, Comparator.comparingDouble(Strike::score)) : weighted(strikes, rnd);
@@ -361,6 +374,20 @@ public class NpcMilitary {
             int n = Math.min(scouts, Math.max((int) Math.round(4 + 6 * skill), (int) Math.ceil(1.5 * expected) + 3));
             sendScouts(v, me, c.target(), n, view);
         }
+    }
+
+    private static boolean sameTribe(Tribe mine, Village t, WorldView view) {
+        Tribe theirs = view.tribeOf(t.getOwner());
+        return mine != null && theirs != null && mine.getId().equals(theirs.getId());
+    }
+
+    private static double worldHours(Instant from, Instant to, double speed) {
+        return java.time.Duration.between(from, to).toMillis() / 3_600_000.0 * Math.min(50, Math.max(1, speed));
+    }
+
+    // Only attacks on real players are paced.
+    private boolean paced(WorldView view, Village t, Instant arrival, Instant now) {
+        return t.getOwner().isNpc() || pace.allows(view, t.getOwner().getId(), arrival, now);
     }
 
     private static boolean scoutingAt(Village t, Account me, WorldView view) {

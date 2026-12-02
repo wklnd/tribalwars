@@ -29,6 +29,8 @@ public class NpcHostilityService {
     private final TribeMemberRepository members;
     private final AccountRepository accounts;
     private final TribeService tribes;
+    // npc id + ":" + attacker id -> when the NPC last fought off that attacker
+    private final Map<String, Instant> repelled = new java.util.concurrent.ConcurrentHashMap<>();
     // per world: when neighbours and diplomacy were last counted
     private final Map<Long, Instant> lastTick = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -56,6 +58,7 @@ public class NpcHostilityService {
         if (world == null || attacker == null || defender == null || attacker.getId().equals(defender.getId())) return;
         double base = scoutsOnly ? SCOUTED : conquered ? CONQUERED : attackerWon ? BEATEN : REPELLED;
         if (defender.isNpc()) {
+            if (!scoutsOnly && !attackerWon) repelled.put(defender.getId() + ":" + attacker.getId(), Instant.now());
             NpcArchetype.Traits t = traitsOf(defender);
             raise(world, defender, attacker, base * t.retaliation() * (1 - t.caution() * defenderLossShare));
             members.findByWorldIdAndAccountId(world.getId(), defender.getId()).ifPresent(mine -> {
@@ -99,6 +102,12 @@ public class NpcHostilityService {
         h.setUpdatedAt(now);
         rows.save(h);
         return after;
+    }
+
+    // Whether the NPC fought off an attack of `attacker` within the last world hour.
+    public boolean repelledRecently(Long npcId, Long attackerId, double worldSpeed, Instant now) {
+        Instant at = repelled.get(npcId + ":" + attackerId);
+        return at != null && Duration.between(at, now).toMillis() * Math.min(50, Math.max(1, worldSpeed)) < 3_600_000;
     }
 
     @Transactional(readOnly = true)

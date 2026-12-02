@@ -29,7 +29,7 @@ class NpcWarTargetingTest {
     @Autowired UnitStockRepository stocks;
     @Autowired TribeService tribes;
     @Autowired WorldPoints worldPoints;
-    @Autowired PlayerWarService playerWars;
+    @Autowired NpcHostilityService hostility;
     @Autowired NpcIntelService intel;
     @Autowired NpcIntelRepository intelRows;
     @Autowired NpcLogRepository npcLogs;
@@ -105,7 +105,7 @@ class NpcWarTargetingTest {
     // One military step of the village with a fresh world view; returns what it sent (then called back, troops home again).
     private List<Movement> step(Village v, NpcDifficulty d, Random rnd) {
         WorldView view = WorldView.build(world, villages, movements, tribes, worldPoints);
-        view.wars(playerWars.enemiesByNpc(world));
+        view.hostility(hostility.byNpc(world));
         military.step(v, NpcArchetype.BALANCED, d.skill(), d, view, rnd);
         List<Movement> sent = movements.findAll().stream().filter(m -> m.getOriginVillage().getId().equals(v.getId())).toList();
         movements.deleteAll(sent);
@@ -122,17 +122,31 @@ class NpcWarTargetingTest {
     }
 
     @Test
-    void withoutAWarNpcsLeaveRealPlayersAlone() {
+    void withoutHostilityNpcsLeaveAccountsAlone() {
         Account rival = account("rival", true);
         Village rivalHome = village(rival, 97, 100);
         List<Movement> sent = step(npcHome, NpcDifficulty.BRUTAL, new Fixed(0)); // in the mood for a raid
-        assertEquals(1, to(sent, rivalHome).size()); // it does go out: to the NPC
+        assertTrue(to(sent, rivalHome).isEmpty());
         assertTrue(to(sent, humanHome).isEmpty());
+
+        hostility.raise(world, npc, rival, 4); // an NPC rival is fought the same way
+        intel.battle(world, npc, rivalHome, true, 0, 0);
+        assertEquals(1, to(step(npcHome, NpcDifficulty.NORMAL, NO_MOOD), rivalHome).size());
+    }
+
+    @Test
+    void aWatchedPlayerIsOnlyScouted() {
+        hostility.raise(world, npc, human, 1.5);
+        List<Movement> sent = to(step(npcHome, NpcDifficulty.NORMAL, new Fixed(0)), humanHome);
+        assertEquals(1, sent.size());
+        assertTrue(scoutsOnly(sent.get(0)));
+        intel.spy(world, npc, humanHome, 3, Map.of(UnitType.SPEAR, 10), 0, 0, 0, 0, 0); // seen: no new look for a world day
+        assertTrue(to(step(npcHome, NpcDifficulty.NORMAL, new Fixed(0)), humanHome).isEmpty());
     }
 
     @Test
     void atWarItScoutsFirstWithoutWaitingForItsMood() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         List<Movement> sent = step(npcHome, NpcDifficulty.NORMAL, NO_MOOD);
         assertEquals(1, sent.size());
         assertEquals(humanHome.getId(), sent.get(0).getTargetVillage().getId());
@@ -143,7 +157,7 @@ class NpcWarTargetingTest {
     // two dead parties at any two of the player's villages pause scouting all of them.
     @Test
     void failedRunsCountPerPlayerNotPerVillage() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         Village second = village(human, 103, 103), third = village(human, 100, 97);
         intel.scoutsLost(world, npc, humanHome, 15);
         intel.scoutsLost(world, npc, second, 15);
@@ -158,12 +172,12 @@ class NpcWarTargetingTest {
     // of them sent a party (all of them dying meant a burst of failed runs before the pause could stop it).
     @Test
     void oneScoutingPartyAtATimePerTarget() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         Village second = village(npc, 100, 103), third = village(npc, 97, 100);
         arm(second, Map.of(UnitType.AXE, 1000, UnitType.LIGHT, 300, UnitType.SCOUT, 50));
         arm(third, Map.of(UnitType.AXE, 1000, UnitType.LIGHT, 300, UnitType.SCOUT, 50));
         WorldView view = WorldView.build(world, villages, movements, tribes, worldPoints);
-        view.wars(playerWars.enemiesByNpc(world));
+        view.hostility(hostility.byNpc(world));
         for (Village v : List.of(npcHome, second, third)) military.step(v, NpcArchetype.BALANCED, NpcDifficulty.NORMAL.skill(), NpcDifficulty.NORMAL, view, NO_MOOD);
         long parties = movements.findAll().stream().filter(m -> m.getTargetVillage().getId().equals(humanHome.getId()) && scoutsOnly(m)).count();
         assertEquals(1, parties);
@@ -171,7 +185,7 @@ class NpcWarTargetingTest {
 
     @Test
     void failedScoutingIsRetriedDoubleThenPausedThenCountedAfresh() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         intel.scoutsLost(world, npc, humanHome, 15);
         List<Movement> sent = step(npcHome, NpcDifficulty.NORMAL, NO_MOOD);
         assertEquals(Map.of(UnitType.SCOUT, 30), sent.get(0).getUnits()); // twice the failed run
@@ -194,7 +208,7 @@ class NpcWarTargetingTest {
 
     @Test
     void aRetryItCannotDoubleBecomesAnAttackOnAGuess() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         intel.scoutsLost(world, npc, humanHome, 30); // a retry needs 60, it has 50
         List<Movement> sent = step(npcHome, NpcDifficulty.NORMAL, NO_MOOD);
         assertEquals(1, sent.size());
@@ -203,7 +217,7 @@ class NpcWarTargetingTest {
 
     @Test
     void afterLostBattlesItGuessesHigherInsteadOfScouting() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         intel.battle(world, npc, humanHome, false, 0, 0);
         intel.battle(world, npc, humanHome, false, 0, 0);
         List<Movement> sent = step(npcHome, NpcDifficulty.NORMAL, NO_MOOD);
@@ -216,7 +230,7 @@ class NpcWarTargetingTest {
     @Test
     void everyVillageOfTheEnemyIsATargetTheCloseOnesFirst() {
         Village far = village(human, 100, 160);
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         intel.battle(world, npc, humanHome, true, 0, 0); // both seen empty
         intel.battle(world, npc, far, true, 0, 0);
         List<Movement> sent = step(npcHome, NpcDifficulty.BRUTAL, NO_MOOD); // skill 1: the best target
@@ -228,14 +242,13 @@ class NpcWarTargetingTest {
     }
 
     @Test
-    void theNpcsTribeJoinsTheWarAndOthersStayOut() {
+    void onlyNpcsHostileEnoughAttack() {
         Account mate = account("mate", true), stranger = account("stranger", true);
         Village mateHome = village(mate, 100, 150), strangerHome = village(stranger, 106, 100);
         arm(mateHome, Map.of(UnitType.AXE, 1000, UnitType.LIGHT, 300, UnitType.SCOUT, 50));
         arm(strangerHome, Map.of(UnitType.AXE, 1000, UnitType.LIGHT, 300, UnitType.SCOUT, 50));
-        Tribe t = tribes.found(npc, world, "War Band", "WB");
-        tribes.join(mate, world, t);
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, mate, human, 4);
+        hostility.raise(world, stranger, human, 0.5);
         intel.battle(world, mate, humanHome, true, 0, 0);
         intel.battle(world, stranger, humanHome, true, 0, 0);
 
@@ -248,25 +261,21 @@ class NpcWarTargetingTest {
         Tribe npcs = tribes.found(npc, world, "Pact Band", "PB");
         Tribe mine = tribes.found(human, world, "Players", "PL");
         tribes.addRelation(npc, world, mine.getTag(), "NAP");
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         intel.battle(world, npc, humanHome, true, 0, 0);
         assertNotNull(npcs);
         assertEquals(1, to(step(npcHome, NpcDifficulty.NORMAL, NO_MOOD), humanHome).size());
     }
 
     @Test
-    void aPendingWarCountsButNotOnWorldsWithoutNpcAttacks() {
-        arm(humanHome, Map.of(UnitType.SCOUT, 5));
-        movementService.sendAttack(humanHome, npcHome, Map.of(UnitType.SCOUT, 1));
-        assertTrue(playerWars.standing(human, npc, world).war().isPending());
-
-        assertEquals(1, to(step(npcHome, NpcDifficulty.NORMAL, NO_MOOD), humanHome).size());
+    void notOnWorldsWithoutNpcAttacks() {
+        hostility.raise(world, npc, human, 4);
         assertTrue(step(npcHome, NpcDifficulty.OFF, new Fixed(0)).isEmpty());
     }
 
     @Test
     void tooWeakNearbyItSavesUpThenAttacksInFull() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         intel.spy(world, npc, humanHome, 3, Map.of(UnitType.SPEAR, 50000, UnitType.SWORD, 50000), 0, 0, 0, 0, 15);
         assertTrue(step(npcHome, NpcDifficulty.NORMAL, NO_MOOD).isEmpty());
         assertTrue(step(npcHome, NpcDifficulty.NORMAL, NO_MOOD).isEmpty());
@@ -285,7 +294,7 @@ class NpcWarTargetingTest {
     // only once its army has grown (or a world day has passed) it looks again.
     @Test
     void savingUpItDoesNotScoutTheSameVillageAgainAndAgain() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         intel.spy(world, npc, humanHome, 3, Map.of(UnitType.SPEAR, 50000, UnitType.SWORD, 50000), 0, 0, 0, 0, 15);
         assertTrue(step(npcHome, NpcDifficulty.NORMAL, NO_MOOD).isEmpty()); // too strong: saving up
 
@@ -305,7 +314,7 @@ class NpcWarTargetingTest {
     // hour it was made at, so a village that won by day was attacked at night with too little).
     @Test
     void itPlansWithTheNightBonusAtTheArrivalTime() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         intel.spy(world, npc, humanHome, 3, Map.of(UnitType.SPEAR, 300), 0, 0, 0, 0, 0);
         List<Movement> byDay = to(step(npcHome, NpcDifficulty.NORMAL, NO_MOOD), humanHome);
         assertEquals(1, byDay.size());
@@ -324,12 +333,15 @@ class NpcWarTargetingTest {
     }
 
     @Test
-    void noblemenGoForRealPlayersOnlyAtWar() {
+    void noblemenGoForRealPlayersOnlyAtConquerLevel() {
         arm(npcHome, Map.of(UnitType.AXE, 1000, UnitType.LIGHT, 300, UnitType.SCOUT, 50, UnitType.SNOB, 5));
         intel.battle(world, npc, humanHome, true, 0, 0);
         assertTrue(to(step(npcHome, NpcDifficulty.BRUTAL, new Fixed(0)), humanHome).isEmpty());
 
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID: no noblemen yet
+        assertTrue(to(step(npcHome, NpcDifficulty.BRUTAL, NO_MOOD), humanHome).stream().noneMatch(m -> m.getUnits().containsKey(UnitType.SNOB)));
+        intel.battle(world, npc, humanHome, true, 0, 0);
+        hostility.raise(world, npc, human, 3); // CONQUER
         List<Movement> sent = to(step(npcHome, NpcDifficulty.BRUTAL, NO_MOOD), humanHome);
         assertEquals(4, sent.size()); // loyalty 100 at 20-35 a nobleman
         for (Movement m : sent) assertEquals(1, m.getUnits().get(UnitType.SNOB));
@@ -338,7 +350,7 @@ class NpcWarTargetingTest {
     // Like step(), but what it sends stays on the road (WarPace counts it).
     private List<Movement> stepKeep(Village v) {
         WorldView view = WorldView.build(world, villages, movements, tribes, worldPoints);
-        view.wars(playerWars.enemiesByNpc(world));
+        view.hostility(hostility.byNpc(world));
         military.step(v, NpcArchetype.BALANCED, NpcDifficulty.NORMAL.skill(), NpcDifficulty.NORMAL, view, NO_MOOD);
         return movements.findAll().stream().filter(m -> m.getOriginVillage().getId().equals(v.getId())).toList();
     }
@@ -349,7 +361,7 @@ class NpcWarTargetingTest {
 
     @Test
     void noWarAttackLandsAtNightButScoutsStillGo() {
-        playerWars.declare(human, npc.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
         java.time.format.DateTimeFormatter hhmm = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
         world.getSettings().put("nightStart", java.time.LocalTime.now().minusHours(1).format(hhmm)); // night now and for hours
         world.getSettings().put("nightEnd", java.time.LocalTime.now().plusHours(6).format(hhmm));
@@ -373,8 +385,8 @@ class NpcWarTargetingTest {
         Village second = village(npc, 100, 101), third = village(other, 101, 100);
         arm(second, Map.of(UnitType.AXE, 1000, UnitType.LIGHT, 300));
         arm(third, Map.of(UnitType.AXE, 1000, UnitType.LIGHT, 300));
-        playerWars.declare(human, npc.getUsername(), world);
-        playerWars.declare(human, other.getUsername(), world);
+        hostility.raise(world, npc, human, 4); // RAID
+        hostility.raise(world, other, human, 4); // RAID
         intel.spy(world, npc, humanHome, 3, Map.of(UnitType.SPEAR, 50), 0, 0, 0, 0, 0);
         intel.spy(world, other, humanHome, 3, Map.of(UnitType.SPEAR, 50), 0, 0, 0, 0, 0);
 
