@@ -118,7 +118,10 @@ public class NpcMilitary {
         // war: the villages of the players at war with this NPC (or its tribe), the closest first, at any distance
         Tribe myTribe = view.tribeOf(me);
         List<Village> war = new ArrayList<>();
-        for (Village t : view.warTargets(me.getId())) if (attackable(v, t, myTribe, view)) war.add(t);
+        // a war the player started outranks diplomacy: a NAP/partner tribe must not shield a player who attacks its NPCs
+        for (Village t : view.warTargets(me.getId())) {
+            if (!t.getId().equals(v.getId()) && !MovementService.isSameOwner(v, t) && !MovementService.underProtection(t)) war.add(t);
+        }
         war.sort(Comparator.comparingDouble(t -> distance(v, t)));
         if (war.size() > WAR_TARGETS) war = new ArrayList<>(war.subList(0, WAR_TARGETS));
         boolean atWar = !war.isEmpty();

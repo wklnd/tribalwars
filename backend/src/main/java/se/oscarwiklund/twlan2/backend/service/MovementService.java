@@ -98,6 +98,7 @@ public class MovementService {
             }
         }
         Movement m = send(origin, target, requestedUnits, MovementType.ATTACK);
+        playerWars.onTribeMateAttack(m); // before onAttackSent: a kicked player is at war at once
         playerWars.onAttackSent(m); // a player's attack on an NPC declares war on it
         return m;
     }

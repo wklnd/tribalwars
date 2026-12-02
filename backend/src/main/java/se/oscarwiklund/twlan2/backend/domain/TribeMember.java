@@ -21,6 +21,8 @@ public class TribeMember {
     // "Tribal status visible to outsiders" in the original.
     private boolean titleOutside;
     private Instant joinedAt = Instant.now();
+    // When the NPC dukes warned this player for attacking a tribe-mate (null = never); the next attack gets them kicked.
+    private Instant warnedAt;
 
     public Long getId() { return id; }
     public Long getTribeId() { return tribeId; }
@@ -37,6 +39,8 @@ public class TribeMember {
     public void setTitleOutside(boolean titleOutside) { this.titleOutside = titleOutside; }
     public Instant getJoinedAt() { return joinedAt; }
     public void setJoinedAt(Instant joinedAt) { this.joinedAt = joinedAt; }
+    public Instant getWarnedAt() { return warnedAt; }
+    public void setWarnedAt(Instant warnedAt) { this.warnedAt = warnedAt; }
 
     public boolean isFounder() { return (roles & TribeRole.FOUND.bit()) != 0; }
     public boolean isLeader() { return isFounder() || (roles & TribeRole.LEAD.bit()) != 0; }

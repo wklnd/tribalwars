@@ -84,6 +84,24 @@ public class TribeService {
         return ma.isPresent() && mb.isPresent() && ma.get().getTribeId().equals(mb.get().getTribeId());
     }
 
+    // The NPC duke of a tribe no real player is duke of, else null (the tribe is ruled by a player).
+    @Transactional(readOnly = true)
+    public Account npcDuke(Long tribeId) {
+        List<Account> dukes = members.findByTribeId(tribeId).stream().filter(TribeMember::isFounder)
+                .map(m -> accounts.findById(m.getAccountId()).orElse(null)).filter(java.util.Objects::nonNull).toList();
+        return dukes.stream().anyMatch(a -> !a.isNpc()) ? null : dukes.stream().findFirst().orElse(null);
+    }
+
+    // Marks a member warned; false when they already were.
+    @Transactional
+    public boolean warn(Account account, World world) {
+        TribeMember m = members.findByWorldIdAndAccountId(world.getId(), account.getId()).orElse(null);
+        if (m == null || m.getWarnedAt() != null) return false;
+        m.setWarnedAt(java.time.Instant.now());
+        members.save(m);
+        return true;
+    }
+
     // Used to label villages on the map and in lists.
     @Transactional(readOnly = true)
     public Map<Long, Tribe> tribeByAccount(World world) {

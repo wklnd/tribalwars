@@ -244,6 +244,17 @@ class NpcWarTargetingTest {
     }
 
     @Test
+    void aNonAggressionPactDoesNotShieldAPlayerAtWar() {
+        Tribe npcs = tribes.found(npc, world, "Pact Band", "PB");
+        Tribe mine = tribes.found(human, world, "Players", "PL");
+        tribes.addRelation(npc, world, mine.getTag(), "NAP");
+        playerWars.declare(human, npc.getUsername(), world);
+        intel.battle(world, npc, humanHome, true, 0, 0);
+        assertNotNull(npcs);
+        assertEquals(1, to(step(npcHome, NpcDifficulty.NORMAL, NO_MOOD), humanHome).size());
+    }
+
+    @Test
     void aPendingWarCountsButNotOnWorldsWithoutNpcAttacks() {
         arm(humanHome, Map.of(UnitType.SCOUT, 5));
         movementService.sendAttack(humanHome, npcHome, Map.of(UnitType.SCOUT, 1));

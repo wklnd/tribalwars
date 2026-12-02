@@ -132,12 +132,34 @@ class AttackDeclaresWarTest {
     }
 
     @Test
-    void npcsAndTribeMatesDeclareNothing() {
+    void npcsDeclareNothing() {
         movementService.sendAttack(npcHome, humanHome, Map.of(UnitType.SCOUT, 1));
         assertTrue(rows.findByWorldId(world.getId()).isEmpty());
+    }
 
-        tribes.join(human, world, tribes.tribeOf(npc, world).orElseThrow());
-        movementService.sendAttack(humanHome, npcHome, Map.of(UnitType.SCOUT, 1));
+    @Test
+    void anNpcRuledTribeWarnsOnceThenKicksAndTheWarBegins() {
+        Tribe nt = tribes.tribeOf(npc, world).orElseThrow();
+        tribes.join(human, world, nt);
+        movementService.sendAttack(humanHome, mateHome, Map.of(UnitType.SCOUT, 1));
+        assertTrue(tribes.sameTribe(human, npc, world)); // only warned
         assertTrue(rows.findByWorldId(world.getId()).isEmpty());
+        assertTrue(mailSubjects(human).contains("Warning"));
+
+        movementService.sendAttack(humanHome, mateHome, Map.of(UnitType.SCOUT, 1));
+        assertTrue(tribes.tribeOf(human, world).isEmpty()); // kicked
+        assertTrue(mailSubjects(human).contains("Kicked"));
+        assertNotNull(wars.standing(human, mate, world)); // and at war with the tribe
+    }
+
+    @Test
+    void inAPlayerRuledTribeTheAttackedNpcLeaves() {
+        Account other = account("loner", true);
+        Village otherHome = village(other, 109, 100);
+        Tribe mine = tribes.found(human, world, "Mine", "MI");
+        tribes.join(other, world, mine);
+        movementService.sendAttack(humanHome, otherHome, Map.of(UnitType.SCOUT, 1));
+        assertTrue(tribes.tribeOf(other, world).isEmpty());
+        assertNotNull(wars.standing(human, other, world));
     }
 }

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-02
+- Attacking an NPC of your own tribe gets you a warning, then kicked; NPCs you are at war with fight back even under a pact.
 - Only the admin can open new worlds.
 - Attacking your own villages no longer earns achievements.
 - NPCs no longer pay more on the market than they get, and pay from their own stock.
