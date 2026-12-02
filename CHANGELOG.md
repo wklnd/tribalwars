@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-02
+- Removed declaring war on and making peace with NPCs: how NPCs feel about you is hidden now and only shows in their scouts and attacks.
 - New NPCs' personalities follow the world's difficulty (harder worlds get more raiders and conquerors); the admin NPC page shows whom each NPC is hostile toward.
 - NPCs pick their fights by hostility: they keep an eye on rivals, raid enemies, take villages only from those they hate most, and hit back right after a failed attack. They no longer raid other NPCs at random.
 - Territorial NPCs grow hostile toward close neighbours, tribes marked Enemy provoke each other, and NPC tribes mark players' tribes Enemy when they hate them.

@@ -70,7 +70,6 @@ public class NpcService {
     private final Map<Long, Personality> personalities = new java.util.concurrent.ConcurrentHashMap<>();
     private final WorldPoints worldPoints;
     private final TribeService tribeService;
-    private final PlayerWarService playerWars;
     private final NpcHostilityService hostility;
     private final Random rnd = new Random();
     private final TransactionTemplate tx;
@@ -85,10 +84,9 @@ public class NpcService {
                       BuildService buildService, TrainService trainService, MovementRepository movements,
                       MovementService movementService, NobleService nobles, NpcTribeService npcTribes, TribeService tribeService, NpcMarketService npcMarket, NpcLogService npcLog,
                       NpcProfiles npcProfiles, NpcEconomy economy, NpcMilitary military, NpcDefence defence, NpcRhythm rhythm, WorldPoints worldPoints,
-                      NpcOverrunCooldown overrun, PlayerWarService playerWars, NpcHostilityService hostility, PlatformTransactionManager transactionManager, @Value("${game.npc-budget-ms:2500}") long budgetMs, GameLock gameLock) {
+                      NpcOverrunCooldown overrun, NpcHostilityService hostility, PlatformTransactionManager transactionManager, @Value("${game.npc-budget-ms:2500}") long budgetMs, GameLock gameLock) {
         this.gameLock = gameLock;
         this.tx = new TransactionTemplate(transactionManager);
-        this.playerWars = playerWars;
         this.hostility = hostility;
         this.budgetMs = budgetMs;
         this.defence = defence;
@@ -214,7 +212,6 @@ public class NpcService {
         readOnly.setReadOnly(true);
         return readOnly.execute(status -> {
             WorldView view = WorldView.build(world, villages, movements, tribeService, worldPoints);
-            view.wars(playerWars.enemiesByNpc(world));
             view.hostility(hostility.byNpc(world));
             return view;
         });

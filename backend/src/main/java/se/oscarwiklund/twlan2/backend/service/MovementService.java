@@ -19,7 +19,7 @@ public class MovementService {
     private final GameSettings settings;
     private final TribeService tribes;
     private final WorldPoints worldPoints;
-    private final PlayerWarService playerWars;
+    private final TribeMateAttacks tribeMateAttacks;
 
     // World setting "fakeLimit": an attack carrying less total population than this counts as a fake. Not derivable
     // from the (compiled) original — a reasonable classic-Tribal-Wars-style approximation.
@@ -31,9 +31,9 @@ public class MovementService {
     private static final double FARM_RULE_RATIO = 5.0;
 
     public MovementService(LiveUpdates live, MovementRepository movementRepository, UnitStockRepository unitStockRepository, GameSettings settings,
-                           TribeService tribes, WorldPoints worldPoints, PlayerWarService playerWars) {
+                           TribeService tribes, WorldPoints worldPoints, TribeMateAttacks tribeMateAttacks) {
         this.live = live;
-        this.playerWars = playerWars;
+        this.tribeMateAttacks = tribeMateAttacks;
         this.tribes = tribes;
         this.settings = settings;
         this.movementRepository = movementRepository;
@@ -98,8 +98,7 @@ public class MovementService {
             }
         }
         Movement m = send(origin, target, requestedUnits, MovementType.ATTACK);
-        playerWars.onTribeMateAttack(m); // before onAttackSent: a kicked player is at war at once
-        playerWars.onAttackSent(m); // a player's attack on an NPC declares war on it
+        tribeMateAttacks.onTribeMateAttack(m);
         return m;
     }
 
@@ -277,7 +276,6 @@ public class MovementService {
         back.setDepartedAt(now);
         back.setArrivesAt(now.plusSeconds(Math.max(1, walked)));
         movementRepository.delete(m);
-        playerWars.onAttackCancelled(m); // the war this attack declared is called off with it, unless another one is on its way
         live.village(origin);
         live.village(m.getTargetVillage()); // the incoming attack disappears there
         return movementRepository.save(back);

@@ -43,15 +43,13 @@ public class CombatService {
     private final NpcHostilityService hostility;
     private final NpcOverrunCooldown overrun;
     private final BuildQueueItemRepository buildQueue;
-    private final PlayerWarService playerWars;
 
     public CombatService(LiveUpdates live, UnitStockRepository unitStockRepository, CombatReportRepository combatReportRepository,
                           VillageService villageService, AchievementService achievements, ConquestService conquests,
                           BuildingRepository buildingRepository, VillageRepository villageRepository,
                           MovementRepository movementRepository, SupportService support, WarService wars, NpcLogService npcLog,
-                          NpcIntelService npcIntel, NpcHostilityService hostility, NpcOverrunCooldown overrun, BuildQueueItemRepository buildQueue, PlayerWarService playerWars) {
+                          NpcIntelService npcIntel, NpcHostilityService hostility, NpcOverrunCooldown overrun, BuildQueueItemRepository buildQueue) {
         this.live = live;
-        this.playerWars = playerWars;
         this.buildQueue = buildQueue;
         this.npcIntel = npcIntel;
         this.hostility = hostility;
@@ -355,8 +353,6 @@ public class CombatService {
                 npcIntel.battle(world, attackerOwner, defenderVillage, outcome == BattleOutcome.ATTACKER_WIN, wallAfter, (int) Math.round(lootWood + lootClay + lootIron));
             }
         }
-        // a war a player started by attacking this NPC is final once an attack lands
-        if (previousOwner != null && previousOwner.isNpc()) playerWars.onAttackLanded(world, attackerOwner, previousOwner);
         // NPCs remember who attacked them (and what it cost them)
         long sentSum = attackerUnits.values().stream().mapToLong(Integer::longValue).sum();
         long defendersSum = defenderUnits.values().stream().mapToLong(Integer::longValue).sum();

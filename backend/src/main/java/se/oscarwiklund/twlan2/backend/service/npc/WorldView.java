@@ -25,8 +25,6 @@ public final class WorldView {
     private final Map<Long, List<Movement>> byOrigin = new HashMap<>();
     private Map<Long, Map<Long, TribeRelation.Kind>> relations = Map.of();
     private final Map<Long, List<Village>> byOwner = new HashMap<>();
-    // NPC account id -> the players it is at war with (PlayerWarService.enemiesByNpc, tribe-mates included).
-    private Map<Long, Set<Long>> enemiesByNpc = Map.of();
     // npc id -> target id -> hostility
     private Map<Long, Map<Long, Double>> hostility = Map.of();
     // Villages by 10x10 field cell, so "who is within N fields" does not scan the whole world (worlds get tens of thousands of villages).
@@ -122,20 +120,9 @@ public final class WorldView {
 
     public Map<Long, Double> hostilityOf(Long npcId) { return hostility.getOrDefault(npcId, Map.of()); }
 
-    // ---- wars between players and NPCs ----
-
-    public void wars(Map<Long, Set<Long>> enemiesByNpc) { this.enemiesByNpc = enemiesByNpc == null ? Map.of() : enemiesByNpc; }
-
-    public boolean atWar(Long npcId, Long playerId) { return enemiesByNpc.getOrDefault(npcId, Set.of()).contains(playerId); }
-
-    public boolean hasEnemies(Long npcId) { return !enemiesByNpc.getOrDefault(npcId, Set.of()).isEmpty(); }
-
-    // Every village of every player the NPC is at war with, at any distance.
-    public List<Village> warTargets(Long npcId) {
-        Set<Long> enemies = enemiesByNpc.getOrDefault(npcId, Set.of());
-        if (enemies.isEmpty()) return List.of();
-        List<Village> out = new ArrayList<>();
-        for (Long e : enemies) out.addAll(byOwner.getOrDefault(e, List.of()));
-        return out;
+    // Whether the NPC is out to fight someone (RAID or more): it keeps its offence up.
+    public boolean hasEnemies(Long npcId) {
+        for (double v : hostilityOf(npcId).values()) if (v >= NpcHostilityService.RAID) return true;
+        return false;
     }
 }
