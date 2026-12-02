@@ -5,6 +5,7 @@ import se.oscarwiklund.twlan2.backend.repo.*;
 import se.oscarwiklund.twlan2.backend.service.npc.ConquestPlan;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcArchetype;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcDefence;
+import se.oscarwiklund.twlan2.backend.service.npc.NpcHostilityService;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcDifficulty;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcEconomy;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcLogService;
@@ -70,6 +71,7 @@ public class NpcService {
     private final WorldPoints worldPoints;
     private final TribeService tribeService;
     private final PlayerWarService playerWars;
+    private final NpcHostilityService hostility;
     private final Random rnd = new Random();
     private final TransactionTemplate tx;
     private final long budgetMs;
@@ -83,10 +85,11 @@ public class NpcService {
                       BuildService buildService, TrainService trainService, MovementRepository movements,
                       MovementService movementService, NobleService nobles, NpcTribeService npcTribes, TribeService tribeService, NpcMarketService npcMarket, NpcLogService npcLog,
                       NpcProfiles npcProfiles, NpcEconomy economy, NpcMilitary military, NpcDefence defence, NpcRhythm rhythm, WorldPoints worldPoints,
-                      NpcOverrunCooldown overrun, PlayerWarService playerWars, PlatformTransactionManager transactionManager, @Value("${game.npc-budget-ms:2500}") long budgetMs, GameLock gameLock) {
+                      NpcOverrunCooldown overrun, PlayerWarService playerWars, NpcHostilityService hostility, PlatformTransactionManager transactionManager, @Value("${game.npc-budget-ms:2500}") long budgetMs, GameLock gameLock) {
         this.gameLock = gameLock;
         this.tx = new TransactionTemplate(transactionManager);
         this.playerWars = playerWars;
+        this.hostility = hostility;
         this.budgetMs = budgetMs;
         this.defence = defence;
         this.rhythm = rhythm;
@@ -205,6 +208,7 @@ public class NpcService {
         return readOnly.execute(status -> {
             WorldView view = WorldView.build(world, villages, movements, tribeService, worldPoints);
             view.wars(playerWars.enemiesByNpc(world));
+            view.hostility(hostility.byNpc(world));
             return view;
         });
     }

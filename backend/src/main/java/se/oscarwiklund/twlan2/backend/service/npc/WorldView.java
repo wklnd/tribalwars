@@ -27,6 +27,8 @@ public final class WorldView {
     private final Map<Long, List<Village>> byOwner = new HashMap<>();
     // NPC account id -> the players it is at war with (PlayerWarService.enemiesByNpc, tribe-mates included).
     private Map<Long, Set<Long>> enemiesByNpc = Map.of();
+    // npc id -> target id -> hostility
+    private Map<Long, Map<Long, Double>> hostility = Map.of();
     // Villages by 10x10 field cell, so "who is within N fields" does not scan the whole world (worlds get tens of thousands of villages).
     private static final int CELL = 10;
     private final Map<Long, List<Village>> grid = new HashMap<>();
@@ -115,6 +117,10 @@ public final class WorldView {
     public Tribe tribeOf(Account owner) { return owner == null ? null : tribeByAccount.get(owner.getId()); }
 
     public List<Village> villagesOfOwner(Long ownerId) { return byOwner.getOrDefault(ownerId, List.of()); }
+
+    public void hostility(Map<Long, Map<Long, Double>> byNpc) { this.hostility = byNpc == null ? Map.of() : byNpc; }
+
+    public Map<Long, Double> hostilityOf(Long npcId) { return hostility.getOrDefault(npcId, Map.of()); }
 
     // ---- wars between players and NPCs ----
 

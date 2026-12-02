@@ -32,6 +32,30 @@ public enum NpcArchetype {
         };
     }
 
+    // How it treats others. proximityCap: how far neighbours alone push hostility; territory: neighbourhood in fields.
+    public record Traits(double territoriality, double proximityCap, double territory, double loyalty, double caution,
+                         double retaliation, boolean conquers) {}
+
+    public Traits traits() {
+        return switch (this) {
+            case FARMER -> new Traits(0, 0, 0, 0.2, 0.8, 0.6, false);
+            case RAIDER -> new Traits(0.5, 3.5, 10, 0.5, 0.3, 1.2, false);
+            case TURTLE -> new Traits(0, 0, 0, 0.6, 0.9, 0.3, false);
+            case CONQUEROR -> new Traits(1.0, 7, 15, 0.6, 0.2, 1.0, true);
+            case TRADER -> new Traits(0, 0, 0, 0.3, 0.9, 0.4, false);
+            case BALANCED -> new Traits(0.3, 1.5, 10, 0.5, 0.5, 0.8, true);
+        };
+    }
+
+    // With a stable personal variation of x0.8..1.2.
+    public Traits traits(long accountId) {
+        Traits t = traits();
+        java.util.Random r = new java.util.Random(accountId * 2654435761L + 11);
+        double a = 0.8 + 0.4 * r.nextDouble(), b = 0.8 + 0.4 * r.nextDouble(), c = 0.8 + 0.4 * r.nextDouble(), d = 0.8 + 0.4 * r.nextDouble();
+        return new Traits(t.territoriality() * a, t.proximityCap(), t.territory(), Math.min(1, t.loyalty() * b), Math.min(1, t.caution() * c),
+                t.retaliation() * d, t.conquers());
+    }
+
     NpcArchetype(String label) { this.label = label; }
 
     public static NpcArchetype parse(String name) {

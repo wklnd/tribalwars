@@ -3,6 +3,7 @@ package se.oscarwiklund.twlan2.backend.service;
 import se.oscarwiklund.twlan2.backend.live.LiveUpdates;
 import se.oscarwiklund.twlan2.backend.domain.*;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcDifficulty;
+import se.oscarwiklund.twlan2.backend.service.npc.NpcHostilityService;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcIntelService;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcLogService;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcOverrunCooldown;
@@ -39,6 +40,7 @@ public class CombatService {
     private final WarService wars;
     private final NpcLogService npcLog;
     private final NpcIntelService npcIntel;
+    private final NpcHostilityService hostility;
     private final NpcOverrunCooldown overrun;
     private final BuildQueueItemRepository buildQueue;
     private final PlayerWarService playerWars;
@@ -47,11 +49,12 @@ public class CombatService {
                           VillageService villageService, AchievementService achievements, ConquestService conquests,
                           BuildingRepository buildingRepository, VillageRepository villageRepository,
                           MovementRepository movementRepository, SupportService support, WarService wars, NpcLogService npcLog,
-                          NpcIntelService npcIntel, NpcOverrunCooldown overrun, BuildQueueItemRepository buildQueue, PlayerWarService playerWars) {
+                          NpcIntelService npcIntel, NpcHostilityService hostility, NpcOverrunCooldown overrun, BuildQueueItemRepository buildQueue, PlayerWarService playerWars) {
         this.live = live;
         this.playerWars = playerWars;
         this.buildQueue = buildQueue;
         this.npcIntel = npcIntel;
+        this.hostility = hostility;
         this.npcLog = npcLog;
         this.overrun = overrun;
         this.support = support;
@@ -354,10 +357,12 @@ public class CombatService {
         }
         // a war a player started by attacking this NPC is final once an attack lands
         if (previousOwner != null && previousOwner.isNpc()) playerWars.onAttackLanded(world, attackerOwner, previousOwner);
-        // an NPC remembers who attacked it
-        if (!scoutsOnly && previousOwner != null && previousOwner.isNpc() && attackerOwner != null && !previousOwner.getId().equals(attackerOwner.getId())) {
-            npcIntel.hit(world, previousOwner, attackerOwner, conquered ? 3 : outcome == BattleOutcome.ATTACKER_WIN ? 1.5 : 0.7);
-        }
+        // NPCs remember who attacked them (and what it cost them)
+        long sentSum = attackerUnits.values().stream().mapToLong(Integer::longValue).sum();
+        long defendersSum = defenderUnits.values().stream().mapToLong(Integer::longValue).sum();
+        hostility.onBattle(world, attackerOwner, previousOwner, scoutsOnly, outcome == BattleOutcome.ATTACKER_WIN, conquered,
+                sentSum == 0 ? 0 : (double) attackerLossesSum / sentSum,
+                defendersSum == 0 ? 0 : (double) defenderLosses.values().stream().mapToLong(Integer::longValue).sum() / defendersSum);
         achievements.onBattle(attack.getOriginVillage().getOwner(), previousOwner, defenderVillage.getWorld(),
                 outcome == BattleOutcome.ATTACKER_WIN, defenderUnits.values().stream().mapToLong(Integer::longValue).sum(),
                 defenderLosses.values().stream().mapToLong(Integer::longValue).sum(),

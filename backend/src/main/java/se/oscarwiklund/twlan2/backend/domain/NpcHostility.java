@@ -3,11 +3,12 @@ package se.oscarwiklund.twlan2.backend.domain;
 import jakarta.persistence.*;
 import java.time.Instant;
 
-// score grows with every attack from this enemy and fades with time.
+// How hostile an NPC (accountId) is toward another account, a player or an NPC (enemyAccountId). Hidden from players.
+// score 0..10 at updatedAt; it fades with the world's npcGrudgeHalfLifeHours (NpcHostilityService). Replaces npc_grudge.
 @Entity
-@Table(name = "npc_grudge", indexes = @Index(columnList = "accountId"),
+@Table(name = "npc_hostility", indexes = {@Index(columnList = "accountId"), @Index(columnList = "worldId")},
         uniqueConstraints = @UniqueConstraint(columnNames = {"accountId", "enemyAccountId"}))
-public class NpcGrudge {
+public class NpcHostility {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

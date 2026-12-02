@@ -136,7 +136,7 @@ public class NpcMilitary {
         if (!ordinary && !atWar) return;
 
         Map<Long, NpcIntel> known = intel.of(me.getId());
-        Map<Long, Double> grudges = d.retaliation() ? intel.grudgesOf(me.getId(), speed, WorldSettings.number(world, "npcGrudgeHalfLifeHours")) : Map.of();
+        Map<Long, Double> grudges = d.retaliation() ? view.hostilityOf(me.getId()) : Map.of();
         double range = (12 + 20 * archetype.drive()) * (grudges.isEmpty() ? 1 : 1.4);
 
         double basicDefense = WorldSettings.number(world, "basicDefense");

@@ -1,7 +1,7 @@
 package se.oscarwiklund.twlan2.backend.service.npc;
 
 import se.oscarwiklund.twlan2.backend.domain.*;
-import se.oscarwiklund.twlan2.backend.repo.NpcGrudgeRepository;
+import se.oscarwiklund.twlan2.backend.repo.NpcHostilityRepository;
 import se.oscarwiklund.twlan2.backend.repo.NpcIntelRepository;
 import se.oscarwiklund.twlan2.backend.repo.VillageRepository;
 import se.oscarwiklund.twlan2.backend.service.WorldSettings;
@@ -12,26 +12,25 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
-// What NPCs know and remember: intel about villages they scouted or fought at (table `npc_intel`) and grudges against
-// players who attacked them (`npc_grudge`). An NPC only learns what a player could: what its scouts report, what
+// What NPCs know: intel about villages they scouted or fought at (table `npc_intel`; whom they are hostile to is
+// NpcHostilityService, cleaned up here too). An NPC only learns what a player could: what its scouts report, what
 // its battles show. The rest is guessed from public information (points).
 @Service
 public class NpcIntelService {
 
     // A picture of a garrison is trusted for this many *world* seconds (real time divided by the world speed).
     public static final double FRESH_WORLD_SECONDS = 5400;
-    public static final double MAX_GRUDGE = 5;
     // a war target too strong for the NPC is not scouted again for this many world hours, or until its army is this much stronger
     public static final double SAVING_WORLD_HOURS = 24;
     public static final double SAVING_GROWTH = 1.25;
 
     private final NpcIntelRepository intel;
-    private final NpcGrudgeRepository grudges;
+    private final NpcHostilityRepository hostility;
     private final VillageRepository villages;
 
-    public NpcIntelService(NpcIntelRepository intel, NpcGrudgeRepository grudges, VillageRepository villages) {
+    public NpcIntelService(NpcIntelRepository intel, NpcHostilityRepository hostility, VillageRepository villages) {
         this.intel = intel;
-        this.grudges = grudges;
+        this.hostility = hostility;
         this.villages = villages;
     }
 
@@ -62,7 +61,7 @@ public class NpcIntelService {
     }
 
     // True while the garrison picture is recent enough to attack on. The speed multiplier is capped at 50 (like
-    // decayed() below) - without the cap, a world running at several hundred/thousand x speed turns the 90
+    // NpcHostilityService.decayed) - without the cap, a world running at several hundred/thousand x speed turns the 90
     // "world minutes" into single-digit REAL seconds, shorter than the NPC tick interval itself: intel goes stale
     // before an NPC ever gets a chance to act on it, so it only ever re-scouts and never actually attacks (observed
     // live: near-zero battles logged on x500/x1000 worlds despite heavy, healthy scouting activity).
@@ -78,12 +77,6 @@ public class NpcIntelService {
         if (i == null || i.getSavingPower() == null || i.getSavingSince() == null || i.getTroops() == null) return false;
         double hours = Duration.between(i.getSavingSince(), now).toMillis() / 3_600_000.0 * Math.min(50, Math.max(1, worldSpeed));
         return hours < SAVING_WORLD_HOURS && armyPower < SAVING_GROWTH * i.getSavingPower();
-    }
-
-    // A grudge halves every `halfLifeHours` world hours (world setting npcGrudgeHalfLifeHours; real time x speed, speed capped at 50).
-    public static double decayed(double score, Instant updatedAt, double worldSpeed, double halfLifeHours, Instant now) {
-        double hours = Duration.between(updatedAt, now).toMillis() / 3_600_000.0 * Math.min(50, Math.max(1, worldSpeed));
-        return score * Math.pow(0.5, hours / Math.max(1, halfLifeHours));
     }
 
     // ---- intel -----------------------------------------------------------------------------------------------------
@@ -216,48 +209,18 @@ public class NpcIntelService {
     @Transactional
     public void dropVillage(Long villageId) { intel.deleteByTargetVillageId(villageId); }
 
-    // ---- grudges ---------------------------------------------------------------------------------------------------
-
-    // `enemy` attacked `victim` (an NPC): the victim remembers.
-    @Transactional
-    public void hit(World world, Account victim, Account enemy, double weight) {
-        if (world == null || victim == null || enemy == null || victim.getId().equals(enemy.getId())) return;
-        Instant now = Instant.now();
-        NpcGrudge g = grudges.findByAccountIdAndEnemyAccountId(victim.getId(), enemy.getId()).orElseGet(() -> {
-            NpcGrudge n = new NpcGrudge();
-            n.setWorldId(world.getId());
-            n.setAccountId(victim.getId());
-            n.setEnemyAccountId(enemy.getId());
-            return n;
-        });
-        g.setScore(Math.min(MAX_GRUDGE, g.getScore() + weight));
-        g.setUpdatedAt(now);
-        grudges.save(g);
-    }
-
-    @Transactional(readOnly = true)
-    public Map<Long, Double> grudgesOf(Long accountId, double worldSpeed, double halfLifeHours) {
-        Map<Long, Double> map = new HashMap<>();
-        Instant now = Instant.now();
-        for (NpcGrudge g : grudges.findByAccountId(accountId)) {
-            double s = decayed(g.getScore(), g.getUpdatedAt(), worldSpeed, halfLifeHours, now);
-            if (s >= 0.05) map.put(g.getEnemyAccountId(), s);
-        }
-        return map;
-    }
-
     // ---- cleanup ---------------------------------------------------------------------------------------------------
 
     @Transactional
     public void deleteAccountData(Long accountId) {
         intel.deleteByAccountId(accountId);
-        grudges.deleteByAccountId(accountId);
-        grudges.deleteByEnemyAccountId(accountId);
+        hostility.deleteByAccountId(accountId);
+        hostility.deleteByEnemyAccountId(accountId);
     }
 
     @Transactional
     public void deleteWorldData(Long worldId) {
         intel.deleteByWorldId(worldId);
-        grudges.deleteByWorldId(worldId);
+        hostility.deleteByWorldId(worldId);
     }
 }
