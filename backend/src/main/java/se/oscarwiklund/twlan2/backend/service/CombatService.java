@@ -91,6 +91,8 @@ public class CombatService {
 
         World world = defenderVillage.getWorld();
         Account attackerOwner = attack.getOriginVillage().getOwner();
+        // attacking an own village (world setting attackSelf) earns no achievements
+        boolean selfBattle = previousOwner != null && attackerOwner != null && previousOwner.getId().equals(attackerOwner.getId());
         Map<String, Integer> detail = new HashMap<>();
         attackerUnits.forEach((t, n) -> detail.put("att:" + t.name(), n));
         defenderUnits.forEach((t, n) -> detail.put("def:" + t.name(), n));
@@ -201,7 +203,7 @@ public class CombatService {
                     if (lost > 0) {
                         damage(defenderVillage, target.getType(), target.getLevel() - lost);
                         destroyed.merge(target.getType(), lost, Integer::sum);
-                        achievements.count(attackerOwner, world, "building_levels_destroyed", lost);
+                        if (!selfBattle) achievements.count(attackerOwner, world, "building_levels_destroyed", lost);
                     }
                 }
             }
@@ -210,7 +212,7 @@ public class CombatService {
             int lost = wallBefore - wallAfter;
             damage(defenderVillage, BuildingType.WALL, wallAfter);
             destroyed.merge(BuildingType.WALL, lost, Integer::sum);
-            achievements.count(attackerOwner, world, "wall_levels_destroyed", lost);
+            if (!selfBattle) achievements.count(attackerOwner, world, "wall_levels_destroyed", lost);
         }
         detail.put("wall_before", wallBefore);
         detail.put("wall_after", wallAfter);
@@ -247,7 +249,7 @@ public class CombatService {
                 villageService.setLoyalty(defenderVillage, loyalty);
                 loyaltyTo = (int) Math.ceil(loyalty);
             }
-            achievements.onNobles(attackerOwner, w, loyaltyFrom - decrease, conquered);
+            if (!selfBattle) achievements.onNobles(attackerOwner, w, loyaltyFrom - decrease, conquered);
         }
 
         double lootWood = 0, lootClay = 0, lootIron = 0;
@@ -321,7 +323,7 @@ public class CombatService {
                 }
             }
             conquests.conquer(defenderVillage, attackerOwner);
-            achievements.onConquest(attackerOwner, defenderVillage.getWorld());
+            if (!selfBattle) achievements.onConquest(attackerOwner, defenderVillage.getWorld());
             // the nobleman that took the village stays in it for good: used up, so it neither walks home
             // nor counts as an existing nobleman next to the conquest (NobleService.info)
             survivors.computeIfPresent(UnitType.SNOB, (t, n) -> n > 1 ? n - 1 : null);

@@ -118,7 +118,7 @@ public class AchievementService {
         boolean self = defenderOwner != null && defenderOwner.getId().equals(attacker.getId());
         // opponents defeated (ranking, profile) count for everyone, NPCs too; only the achievements are gated
         if (defenderLosses > 0 && !self) bump(attacker, world, "kills", defenderLosses);
-        if (!earns(attacker, world)) return;
+        if (self || !earns(attacker, world)) return; // fighting yourself earns nothing
         if (defenderOwner != null && !self) {
             markOnce(attacker, world, "target:" + defenderOwner.getId());
         }
