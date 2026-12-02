@@ -7,6 +7,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 import se.oscarwiklund.twlan2.backend.domain.*;
 import se.oscarwiklund.twlan2.backend.repo.AccountRepository;
+import se.oscarwiklund.twlan2.backend.repo.MovementRepository;
+import se.oscarwiklund.twlan2.backend.repo.VillageRepository;
+import se.oscarwiklund.twlan2.backend.service.WorldPoints;
 import se.oscarwiklund.twlan2.backend.service.TribeService;
 import se.oscarwiklund.twlan2.backend.service.WorldService;
 
@@ -25,6 +28,9 @@ class NpcHostilityTest {
     @Autowired NpcHostilityService hostility;
     @Autowired NpcProfiles profiles;
     @Autowired TribeService tribes;
+    @Autowired VillageRepository villages;
+    @Autowired MovementRepository movements;
+    @Autowired WorldPoints worldPoints;
 
     World world;
     Account human;
@@ -32,6 +38,7 @@ class NpcHostilityTest {
     @BeforeEach
     void setUp() {
         world = worlds.createWorld("hostility-test", 1);
+        world.getSettings().put("beginnerProtection", "0");
         human = account("human", false);
     }
 
@@ -94,5 +101,80 @@ class NpcHostilityTest {
         hostility.raise(world, npc, human, 4);
         hostility.settle(world, Set.of(human.getId()));
         assertEquals(4, hostility.of(world, npc, human), 1e-3);
+    }
+
+    private Village village(Account owner, int x, int y) {
+        Village v = new Village();
+        v.setName(owner.getUsername());
+        v.setWorld(world);
+        v.setOwner(owner);
+        v.setOwnerType(OwnerType.PLAYER);
+        v.setX(x);
+        v.setY(y);
+        v.setResourcesSettledAt(Instant.now());
+        return villages.save(v);
+    }
+
+    private Instant clock = Instant.now();
+
+    // a tick now, and one `hours` later
+    private void tickHours(double hours) {
+        WorldView view = WorldView.build(world, villages, movements, tribes, worldPoints);
+        clock = clock.plusSeconds(3600);
+        hostility.tick(view, clock);
+        clock = clock.plusMillis((long) (hours * 3_600_000));
+        hostility.tick(view, clock);
+    }
+
+    @Test
+    void neighboursProvokeTerritorialNpcsUpToTheirCap() {
+        Account conqueror = account("conq", true), balanced = account("bal", true), farmer = account("farm", true);
+        profiles.update(conqueror, "CONQUEROR", null);
+        profiles.update(balanced, "BALANCED", null);
+        profiles.update(farmer, "FARMER", null);
+        village(human, 500, 500);
+        village(conqueror, 505, 500);
+        village(balanced, 500, 505);
+        village(farmer, 495, 500);
+        village(account("far", false), 600, 600);
+        tickHours(200);
+        assertTrue(hostility.of(world, conqueror, human) >= NpcHostilityService.CONQUER, "conqueror wants the land");
+        assertEquals(1.5, hostility.of(world, balanced, human), 0.01); // only watches
+        assertEquals(0, hostility.of(world, farmer, human));
+    }
+
+    @Test
+    void protectedNeighboursAndPactsDoNotProvoke() {
+        world.getSettings().put("beginnerProtection", "100000");
+        Account conqueror = account("conq", true);
+        profiles.update(conqueror, "CONQUEROR", null);
+        village(human, 500, 500);
+        village(conqueror, 505, 500);
+        tickHours(50);
+        assertEquals(0, hostility.of(world, conqueror, human));
+
+        world.getSettings().put("beginnerProtection", "0");
+        Tribe theirs = tribes.found(conqueror, world, "Land", "LA");
+        Tribe mine = tribes.found(human, world, "Mine", "MI");
+        tribes.addRelation(conqueror, world, mine.getTag(), "NAP");
+        tickHours(50);
+        assertEquals(0, hostility.of(world, conqueror, human));
+        assertNotNull(theirs);
+    }
+
+    @Test
+    void anNpcTribeMarksAHatedPlayersTribeEnemy() {
+        Account npc = account("npc", true);
+        profiles.update(npc, "TURTLE", null);
+        village(npc, 500, 500);
+        village(human, 520, 520);
+        Tribe theirs = tribes.found(npc, world, "Wall", "WA");
+        Tribe mine = tribes.found(human, world, "Mine", "MI");
+        hostility.raise(world, npc, human, 4);
+        tickHours(0.1);
+        assertEquals(TribeRelation.Kind.ENEMY, tribes.relationOf(theirs.getId(), mine.getId()));
+        hostility.raise(world, npc, human, -4);
+        tickHours(0.1);
+        assertNull(tribes.relationOf(theirs.getId(), mine.getId()));
     }
 }

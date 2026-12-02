@@ -78,7 +78,12 @@ class NpcMarketFillTest {
 
         MarketOffer fair = offer(player, 1000, 1000);
         MarketOffer unfair = offer(player, 1000, 2000);
-        for (int i = 0; i < 200 && offers.findById(fair.getId()).isPresent(); i++) npcMarket.tick(); // a 15% draw per sweep
+        for (int i = 0; i < 200 && offers.findById(fair.getId()).isPresent(); i++) {
+            npcMarket.tick(); // a 15% draw per sweep
+            Village n = villages.findById(npc.getId()).orElseThrow(); // (its own offers may have taken its clay)
+            n.setClay(1500);
+            villages.save(n);
+        }
 
         assertTrue(offers.findById(fair.getId()).isEmpty(), "the fair offer was taken");
         assertTrue(offers.findById(unfair.getId()).isPresent(), "the unfair offer is left alone");

@@ -188,6 +188,13 @@ public class NpcService {
             lastSocial = System.currentTimeMillis();
             long tt = System.nanoTime();
             gameLock.run(npcTribes::tick);
+            for (WorldView v : views.values()) {
+                try {
+                    gameLock.run(() -> hostility.tick(v));
+                } catch (RuntimeException e) {
+                    LOG.warn("NPC hostility tick failed: {}", e.toString());
+                }
+            }
             long tm = System.nanoTime();
             npcMarket.tick(); // takes the game lock per post and fill itself
             nsTribes = tm - tt;

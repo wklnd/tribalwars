@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-02
+- Territorial NPCs grow hostile toward close neighbours, tribes marked Enemy provoke each other, and NPC tribes mark players' tribes Enemy when they hate them.
 - NPCs now hold a hidden hostility toward whoever hits them; their personality decides how angry, or how scared, a battle makes them.
 - NPCs hold a grudge much longer (it halves every week instead of every 12 hours), adjustable per world.
 - Peace with an NPC is only possible once your attacks on it have landed or been called off.

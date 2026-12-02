@@ -236,11 +236,13 @@ public class NpcTribeService {
         Account leader = founder == null ? null : accounts.findById(founder.getAccountId()).orElse(null);
         if (leader == null || !leader.isNpc()) return;
         TribeRelation.Kind current = tribes.relationOf(a.getId(), b.getId());
+        // toward players' tribes an Enemy mark follows the NPCs' hostility (NpcHostilityService), never chance
+        boolean players = members.findByTribeId(b.getId()).stream().anyMatch(m -> accounts.findById(m.getAccountId()).map(x -> !x.isNpc()).orElse(false));
         if (current != null) {
-            if (rnd.nextDouble() < 0.1) tribes.endRelation(leader, world, b.getId());
+            if (rnd.nextDouble() < 0.1 && !(players && current == TribeRelation.Kind.ENEMY)) tribes.endRelation(leader, world, b.getId());
             return;
         }
-        boolean warsOk = warsAllowed(world);
+        boolean warsOk = warsAllowed(world) && !players;
         double roll = rnd.nextDouble();
         String kind = warsOk ? (roll < 0.4 ? "NAP" : roll < 0.7 ? "PARTNER" : "ENEMY") : (roll < 0.57 ? "NAP" : "PARTNER"); // early game stays peaceful
         tribes.addRelation(leader, world, b.getTag(), kind);
