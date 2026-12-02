@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-02
+- NPCs no longer pay more on the market than they get, and pay from their own stock.
+
 ## 2026-12-01
 - Added an inventory and a daily login bonus. Chests drop resource packages and village boosts.
 - Screenshots in the README.

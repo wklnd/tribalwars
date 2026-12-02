@@ -43,7 +43,7 @@ class MarketRulesTest {
     void npcsOnlyTakeUpOffersThatAreFairToThem() {
         assertFalse(NpcMarketService.fairForNpc(offer(1000, 10000))); // the player wants ten times what they give
         assertFalse(NpcMarketService.fairForNpc(offer(800, 1000)));
-        assertTrue(NpcMarketService.fairForNpc(offer(850, 1000)));
+        assertFalse(NpcMarketService.fairForNpc(offer(1000, 1100))); // asking a bit more each round printed resources
         assertTrue(NpcMarketService.fairForNpc(offer(1000, 1000)));
         assertTrue(NpcMarketService.fairForNpc(offer(2000, 1000))); // a generous offer
     }

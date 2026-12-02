@@ -25,6 +25,8 @@ class NpcMarketFillTest {
     @Autowired MarketOfferRepository offers;
     @Autowired TransportRepository transports;
     @Autowired NpcMarketService npcMarket;
+    @Autowired BuildingRepository buildings;
+    @Autowired VillageRepository villages;
 
     private World world;
 
@@ -62,6 +64,17 @@ class NpcMarketFillTest {
         world = worldRepository.save(world);
         Village player = worlds.joinWorld(world, account("trader", false));
         Village npc = worlds.joinWorld(world, account("npc-trader", true));
+        // the NPC pays with its own merchants and clay
+        Building market = buildings.findByVillageAndType(npc, BuildingType.MARKET).orElseGet(() -> {
+            Building b = new Building();
+            b.setVillage(npc);
+            b.setType(BuildingType.MARKET);
+            return b;
+        });
+        market.setLevel(1);
+        buildings.save(market);
+        npc.setClay(1500);
+        villages.save(npc);
 
         MarketOffer fair = offer(player, 1000, 1000);
         MarketOffer unfair = offer(player, 1000, 2000);
@@ -73,5 +86,6 @@ class NpcMarketFillTest {
         assertEquals(1, toPlayer.size());
         assertEquals(npc.getId(), toPlayer.get(0).getOriginVillageId()); // the world's only NPC village
         assertEquals(1000, toPlayer.get(0).getOutClay());
+        assertEquals(1000, toPlayer.get(0).getBackWood()); // the NPC's merchants bring the offered wood home
     }
 }
