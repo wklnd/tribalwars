@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-02
+- NPCs no longer pay more on the market than they get, and pay from their own stock.
+
 ## 2026-12-01
 - Screenshots in the README.
 - Version tags now create a GitHub release.

@@ -18,12 +18,10 @@ import java.util.*;
 @Service
 public class NpcMarketService {
 
-    // Threshold at which an offer is considered fair enough to fill: the offerer must get at least this much of what they give away.
-    static final double FAIR_RATIO = 0.85;
-
-    // An NPC that takes up an offer gets its sellAmount and pays its buyAmount: worth it only if that is roughly fair.
+    // An NPC that takes up an offer gets its sellAmount and pays its buyAmount: it never pays more than it gets,
+    // else a player could ask a little more each round and trade back and forth for free resources.
     static boolean fairForNpc(MarketOffer o) {
-        return (double) o.getSellAmount() / o.getBuyAmount() >= FAIR_RATIO;
+        return o.getBuyAmount() <= o.getSellAmount();
     }
     private static final Resource[] RESOURCES = Resource.values();
 
@@ -186,14 +184,25 @@ public class NpcMarketService {
         if (o == null || from == null || from.getOwner() == null || !from.getOwner().isNpc()) return;
         Village seller = villages.findById(o.getVillageId()).orElse(null);
         if (!sellsToNpcs(seller)) return;
-        market.notifyMarket(seller); // (its offer was taken)
         int pay = o.getBuyAmount() * o.getRemaining(); // what the offerer asked for, brought by the NPC's merchants
+        int get = o.getSellAmount() * o.getRemaining();
+        // the NPC pays from its own stock and merchants, like MarketService.accept
+        villageService.settleResources(from);
+        if (have(from, o.getBuyResource()) < pay || market.availableMerchants(from) < MarketService.merchantsNeeded(Math.max(pay, get))) return;
+        switch (o.getBuyResource()) {
+            case WOOD -> from.setWood(from.getWood() - pay);
+            case CLAY -> from.setClay(from.getClay() - pay);
+            case IRON -> from.setIron(from.getIron() - pay);
+        }
+        villages.save(from);
+        market.notifyMarket(seller); // (its offer was taken)
         Transport t = new Transport();
         t.setWorldId(o.getWorldId());
         t.setOriginVillageId(from.getId());
         t.setTargetVillageId(seller.getId());
         MarketService.addOut(t, o.getBuyResource(), pay);
-        t.setMerchants(MarketService.merchantsNeeded(pay));
+        MarketService.addBack(t, o.getSellResource(), get);
+        t.setMerchants(MarketService.merchantsNeeded(Math.max(pay, get)));
         Instant now = Instant.now();
         t.setDepartedAt(now);
         t.setArrivesAt(now.plusSeconds(Math.max(1, Math.round(MarketService.distance(from, seller) * MarketService.MINUTES_PER_FIELD * 60 / settings.speedOf(from)))));
