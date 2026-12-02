@@ -359,6 +359,7 @@ public class AdminService {
             npc.setUsername(name);
             npc.setNpc(true);
             accounts.save(npc);
+            npcProfiles.create(npc, w);
             npcProfiles.update(npc, req.archetype(), req.skill());
             double development = (min + (max - min) * rnd.nextDouble()) / 100.0;
             Village home = worldService.createVillageFromLayout(w, npc, VillageGenerator.generate(rnd, development), rnd);

@@ -72,7 +72,7 @@ public class NpcJoinService {
         npc.setUsername(name);
         npc.setNpc(true);
         accounts.save(npc);
-        npcProfiles.profileOf(npc); // materialises its default archetype/skill right away
+        npcProfiles.create(npc, world); // its archetype follows the world's difficulty mix
         double development = rnd.nextDouble() * 0.4; // fresh joiners start small, like AdminService.createNpcs' own default range
         worldService.createVillageFromLayout(world, npc, VillageGenerator.generate(rnd, development), rnd);
     }

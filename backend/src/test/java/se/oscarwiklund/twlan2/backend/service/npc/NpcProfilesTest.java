@@ -42,4 +42,16 @@ class NpcProfilesTest {
         assertTrue(NpcArchetype.isValid("Turtle"));
         assertFalse(NpcArchetype.isValid("random"));
     }
+
+    @Test
+    void harderWorldsGetMoreAggressiveNpcs() {
+        Map<NpcArchetype, Integer> passive = new EnumMap<>(NpcArchetype.class), brutal = new EnumMap<>(NpcArchetype.class);
+        for (long id = 1; id <= 2000; id++) {
+            passive.merge(NpcProfiles.defaultArchetype(id, NpcDifficulty.PASSIVE), 1, Integer::sum);
+            brutal.merge(NpcProfiles.defaultArchetype(id, NpcDifficulty.BRUTAL), 1, Integer::sum);
+        }
+        assertNull(passive.get(NpcArchetype.CONQUEROR));
+        assertNull(passive.get(NpcArchetype.RAIDER));
+        assertTrue(brutal.get(NpcArchetype.CONQUEROR) > 500, "about 30 %: " + brutal);
+    }
 }

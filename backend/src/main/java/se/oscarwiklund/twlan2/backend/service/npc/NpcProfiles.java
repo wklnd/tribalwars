@@ -2,6 +2,7 @@ package se.oscarwiklund.twlan2.backend.service.npc;
 
 import se.oscarwiklund.twlan2.backend.domain.Account;
 import se.oscarwiklund.twlan2.backend.domain.NpcProfile;
+import se.oscarwiklund.twlan2.backend.domain.World;
 import se.oscarwiklund.twlan2.backend.repo.NpcProfileRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,39 @@ public class NpcProfiles {
         if (x < 0.64) return NpcArchetype.CONQUEROR;
         if (x < 0.78) return NpcArchetype.TRADER;
         return NpcArchetype.BALANCED;
+    }
+
+    // The personality mix of NPCs created on a world of this difficulty (shares of FARMER, TRADER, TURTLE, BALANCED, RAIDER, CONQUEROR).
+    static double[] mix(NpcDifficulty d) {
+        return switch (d.name()) {
+            case "normal" -> new double[]{25, 15, 15, 25, 12, 8};
+            case "hard" -> new double[]{15, 10, 10, 25, 22, 18};
+            case "brutal" -> new double[]{10, 5, 5, 20, 30, 30};
+            default -> new double[]{35, 25, 25, 15, 0, 0};
+        };
+    }
+
+    public static NpcArchetype defaultArchetype(long accountId, NpcDifficulty d) {
+        NpcArchetype[] order = {NpcArchetype.FARMER, NpcArchetype.TRADER, NpcArchetype.TURTLE, NpcArchetype.BALANCED, NpcArchetype.RAIDER, NpcArchetype.CONQUEROR};
+        double[] shares = mix(d);
+        double x = new Random(accountId * 40503L + 7).nextDouble() * 100;
+        for (int i = 0; i < order.length; i++) {
+            x -= shares[i];
+            if (x < 0) return order[i];
+        }
+        return NpcArchetype.BALANCED;
+    }
+
+    // A new NPC of this world: its archetype is drawn from the world's difficulty mix.
+    @Transactional
+    public NpcProfile create(Account npc, World world) {
+        return profiles.findByAccountId(npc.getId()).orElseGet(() -> {
+            NpcProfile p = new NpcProfile();
+            p.setAccountId(npc.getId());
+            p.setArchetype(defaultArchetype(npc.getId(), NpcDifficulty.of(world)).name());
+            p.setSkill(defaultSkill(npc.getId()));
+            return profiles.save(p);
+        });
     }
 
     // The default skill of an account, 0.35 .. 1.

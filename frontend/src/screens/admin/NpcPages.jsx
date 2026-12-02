@@ -61,7 +61,7 @@ export function NpcAi({ world, go }) {
         {rows.length ? (
           <table className="tbl">
             <thead>
-              <tr><th>Name</th><th>Archetype</th><th>Skill</th><th>Villages</th><th>Rhythm</th><th>Last action</th><th /></tr>
+              <tr><th>Name</th><th>Archetype</th><th>Skill</th><th>Villages</th><th>Rhythm</th><th>Hostile toward</th><th>Last action</th><th /></tr>
             </thead>
             <tbody>
               {rows.map((r) => {
@@ -81,6 +81,7 @@ export function NpcAi({ world, go }) {
                     </td>
                     <td>{fmtInt(r.villages)}</td>
                     <td className="dim">{r.rhythm ?? "-"}</td>
+                    <td className="dim">{r.hostility || "-"}</td>
                     <td className="dim">{r.lastMessage ? `${r.lastKind}: ${r.lastMessage}` : "-"}</td>
                     <td className="acts">
                       <Btn size="sm" busy={busy === r.accountId} disabled={!dirty} onClick={() => save(r)}>Save</Btn>{" "}
