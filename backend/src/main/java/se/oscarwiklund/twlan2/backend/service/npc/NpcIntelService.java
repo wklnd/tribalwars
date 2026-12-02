@@ -80,10 +80,10 @@ public class NpcIntelService {
         return hours < SAVING_WORLD_HOURS && armyPower < SAVING_GROWTH * i.getSavingPower();
     }
 
-    // A grudge fades with a half-life of 12 world hours (real time / speed, speed capped at 50).
-    public static double decayed(double score, Instant updatedAt, double worldSpeed, Instant now) {
+    // A grudge halves every `halfLifeHours` world hours (world setting npcGrudgeHalfLifeHours; real time x speed, speed capped at 50).
+    public static double decayed(double score, Instant updatedAt, double worldSpeed, double halfLifeHours, Instant now) {
         double hours = Duration.between(updatedAt, now).toMillis() / 3_600_000.0 * Math.min(50, Math.max(1, worldSpeed));
-        return score * Math.pow(0.5, hours / 12);
+        return score * Math.pow(0.5, hours / Math.max(1, halfLifeHours));
     }
 
     // ---- intel -----------------------------------------------------------------------------------------------------
@@ -236,11 +236,11 @@ public class NpcIntelService {
     }
 
     @Transactional(readOnly = true)
-    public Map<Long, Double> grudgesOf(Long accountId, double worldSpeed) {
+    public Map<Long, Double> grudgesOf(Long accountId, double worldSpeed, double halfLifeHours) {
         Map<Long, Double> map = new HashMap<>();
         Instant now = Instant.now();
         for (NpcGrudge g : grudges.findByAccountId(accountId)) {
-            double s = decayed(g.getScore(), g.getUpdatedAt(), worldSpeed, now);
+            double s = decayed(g.getScore(), g.getUpdatedAt(), worldSpeed, halfLifeHours, now);
             if (s >= 0.05) map.put(g.getEnemyAccountId(), s);
         }
         return map;
