@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-14
+- Map groups accept village coordinates of 1000 and above.
 - New world setting caps the skill of newly created NPCs.
 
 ## 2026-12-02
