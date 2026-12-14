@@ -29,6 +29,15 @@ class NpcProfilesTest {
     }
 
     @Test
+    void maxSkillScalesTheDefault() {
+        for (long id = 1; id <= 200; id++) {
+            assertEquals(NpcProfiles.defaultSkill(id), NpcProfiles.defaultSkill(id, 100), 1e-12);
+            double s = NpcProfiles.defaultSkill(id, 40);
+            assertTrue(s <= 0.4 && s >= 0.35 * 0.4, "skill " + s);
+        }
+    }
+
+    @Test
     void anAverageNpcPlaysAtThePresetsLevel() {
         assertEquals(0.6, NpcProfiles.effectiveSkill(NpcDifficulty.NORMAL, 0.5), 1e-9);
         assertTrue(NpcProfiles.effectiveSkill(NpcDifficulty.NORMAL, 1.0) > NpcProfiles.effectiveSkill(NpcDifficulty.NORMAL, 0.0));

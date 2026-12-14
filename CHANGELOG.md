@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-14
+- Admin panel: mail all players of a world, and view or clean up a player's reports, mail and achievements.
+- The game no longer freezes for minutes when started after a long break.
+- New `twlan backup` command saves a safe copy of the game.
+- New pages: Friends, Settings, Change password and Delete account.
+- Corrected the bonus villages help text in the world settings.
+- Cancelling a build order after catapults damaged the building refunds the full price again.
+- Map groups accept village coordinates of 1000 and above.
+- New world setting caps the skill of newly created NPCs.
+
 ## 2026-12-02
 - Removed declaring war on and making peace with NPCs: how NPCs feel about you is hidden now and only shows in their scouts and attacks.
 - New NPCs' personalities follow the world's difficulty (harder worlds get more raiders and conquerors); the admin NPC page shows whom each NPC is hostile toward.

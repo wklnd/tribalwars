@@ -19,7 +19,7 @@ public class MapGroupService {
     public static final int MAX_GROUPS = 50;
     public static final int MAX_ENTRIES = 100;
     private static final Pattern COLOR = Pattern.compile("#[0-9a-fA-F]{6}");
-    private static final Pattern COORDS = Pattern.compile("\\(?\\s*(\\d{1,3})\\s*[|,]\\s*(\\d{1,3})\\s*\\)?");
+    private static final Pattern COORDS = Pattern.compile("\\(?\\s*(\\d{1,4})\\s*[|,]\\s*(\\d{1,4})\\s*\\)?");
 
     // label: player name, "[TAG] tribe name" or "village name (x|y)"; name: the player's name for PLAYER (the map
     // matches villages by owner name), else null

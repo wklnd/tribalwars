@@ -12,7 +12,7 @@ import java.util.List;
 
 public interface MovementRepository extends JpaRepository<Movement, Long> {
     // in arrival order (ties: the order they were sent), so a clear timed just before its noblemen fights first
-    List<Movement> findByArrivesAtLessThanEqualOrderByArrivesAtAscIdAsc(Instant now);
+    List<Movement> findTop50ByArrivesAtLessThanEqualOrderByArrivesAtAscIdAsc(Instant now);
     List<Movement> findByOriginVillageOrTargetVillage(Village origin, Village target);
     // A village's own troops on the road, summed per unit type: commands it sent out and troops on their way back to it.
     @Query("select key(u), sum(u) from Movement m join m.units u where (m.originVillage = :v and m.type <> :ret)"

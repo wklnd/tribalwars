@@ -74,6 +74,9 @@ class NpcMarketFillTest {
         market.setLevel(1);
         buildings.save(market);
         npc.setClay(1500);
+        // wood is what it has most of, so its own random offers (NpcMarketService.post) never sell the clay it pays with
+        npc.setWood(5000);
+        npc.setIron(0);
         villages.save(npc);
 
         MarketOffer fair = offer(player, 1000, 1000);

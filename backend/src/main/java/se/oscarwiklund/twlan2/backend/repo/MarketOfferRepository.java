@@ -9,6 +9,6 @@ import java.util.List;
 public interface MarketOfferRepository extends JpaRepository<MarketOffer, Long> {
     List<MarketOffer> findByWorldId(Long worldId);
     List<MarketOffer> findByVillageId(Long villageId);
-    List<MarketOffer> findByExpiresAtBefore(Instant now);
+    List<MarketOffer> findTop50ByExpiresAtBeforeOrderByExpiresAtAsc(Instant now);
     void deleteByVillageId(Long villageId);
 }

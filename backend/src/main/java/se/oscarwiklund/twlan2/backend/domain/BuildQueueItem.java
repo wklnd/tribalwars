@@ -29,6 +29,9 @@ public class BuildQueueItem {
     // kept so cancel() refunds what was actually paid regardless of later queue changes.
     private Double costMultiplier;
 
+    // The level the order was paid for when a battle has since lowered targetLevel, null = targetLevel.
+    private Integer paidLevel;
+
     // true: this order tears one level down (HQ "Demolish", from HQ level 15) instead of building one up; targetLevel is
     // the level after it. Default false so the column can be added to existing rows (ddl-auto=update).
     @Column(columnDefinition = "boolean default false")
@@ -57,6 +60,10 @@ public class BuildQueueItem {
 
     public Double getCostMultiplier() { return costMultiplier; }
     public void setCostMultiplier(Double costMultiplier) { this.costMultiplier = costMultiplier; }
+
+    public Integer getPaidLevel() { return paidLevel; }
+    public void setPaidLevel(Integer paidLevel) { this.paidLevel = paidLevel; }
+    public int paidLevel() { return paidLevel != null ? paidLevel : targetLevel; }
 
     public boolean isDemolish() { return demolish; }
     public void setDemolish(boolean demolish) { this.demolish = demolish; }

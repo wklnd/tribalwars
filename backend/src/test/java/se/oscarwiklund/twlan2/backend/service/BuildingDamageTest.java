@@ -27,6 +27,8 @@ class BuildingDamageTest {
     @Autowired MovementRepository movements;
     @Autowired VillageService villageService;
     @Autowired TickService tick;
+    @Autowired BuildService buildService;
+    @Autowired VillageRepository villageRepo;
 
     private Account account(String name) {
         Account a = new Account();
@@ -77,6 +79,52 @@ class BuildingDamageTest {
         buildQueue.save(order);
         tick.tick();
         assertEquals(rammed + 1, villageService.levelOf(target, BuildingType.WALL));
+    }
+
+    @Test
+    void cancellingADamagedOrderRefundsWhatWasPaid() {
+        World world = worlds.createWorld("damage-refund-test", 1);
+        Village home = worlds.joinWorld(world, account("rammer"));
+        Village target = worlds.joinWorld(world, account("walled"));
+        stocks.deleteAll(stocks.findByVillage(target));
+        for (BuildingType t : new BuildingType[]{BuildingType.WALL, BuildingType.WAREHOUSE}) {
+            Building b = buildings.findByVillageAndType(target, t).orElseGet(() -> {
+                Building n = new Building();
+                n.setVillage(target);
+                n.setType(t);
+                return n;
+            });
+            b.setLevel(t == BuildingType.WALL ? 10 : 30);
+            buildings.save(b);
+        }
+        BuildQueueItem order = new BuildQueueItem();
+        order.setVillage(target);
+        order.setType(BuildingType.WALL);
+        order.setTargetLevel(11);
+        order.setPosition(0);
+        order.setStartedAt(Instant.now());
+        order.setCompletesAt(Instant.now().plusSeconds(3600));
+        buildQueue.save(order);
+
+        Movement attack = new Movement();
+        attack.setOriginVillage(home);
+        attack.setTargetVillage(target);
+        attack.setType(MovementType.ATTACK);
+        attack.getUnits().putAll(Map.of(UnitType.AXE, 3000, UnitType.RAM, 200));
+        attack.setDepartedAt(Instant.now().minusSeconds(600));
+        attack.setArrivesAt(Instant.now().minusSeconds(1));
+        movements.save(attack);
+        tick.tick();
+        assertTrue(buildQueue.findById(order.getId()).orElseThrow().getTargetLevel() < 11);
+
+        Village v = villageRepo.findById(target.getId()).orElseThrow();
+        v.setWood(0);
+        v.setClay(0);
+        v.setIron(0);
+        villageRepo.save(v);
+        buildService.cancel(v, order.getId());
+        assertEquals(BuildingType.WALL.woodCost(11), v.getWood(), 1.0);
+        assertEquals(BuildingType.WALL.ironCost(11), v.getIron(), 1.0);
     }
 
     @Test

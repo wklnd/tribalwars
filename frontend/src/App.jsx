@@ -9,6 +9,8 @@ import { ErrorBoundary } from "./lib/ErrorBoundary";
 import { TopMenu } from "./chrome/TopMenu";
 import { HeaderInfo } from "./chrome/HeaderInfo";
 import { syncFarmConfig } from "./lib/farm";
+import { getPref, syncPrefs } from "./lib/prefs";
+import { FriendsScreen } from "./screens/FriendsScreen";
 import { emitLive, openLive, runCoalesced, setConnected } from "./lib/live";
 import { useGroups } from "./lib/groups";
 import { MarketScreen } from "./screens/MarketScreen";
@@ -237,6 +239,10 @@ export default function App() {
     if (account && worldId != null) syncFarmConfig(worldId);
   }, [account, worldId]);
 
+  useEffect(() => {
+    if (account) syncPrefs();
+  }, [account]);
+
   // polling: every 2.5 s on its own; while the stream is up only a slow safety net for anything an event missed
   useEffect(() => {
     sent.current = { villages: null, reports: null };
@@ -391,6 +397,7 @@ export default function App() {
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       const tag = e.target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+      if (!getPref("twlan_hotkeys")) return;
       if (e.key === "a" || e.key === "d") {
         switchVillage(e.key === "a" ? -1 : 1);
       } else if (e.key === "v") {
@@ -450,7 +457,8 @@ export default function App() {
     content = <ProfileScreen name={mode ? mode.slice(2) : undefined} go={go} />;
   else if (screenName === "mail") content = <MailScreen mode={mode} go={go} />;
   else if (screenName === "info_player" && mode === "block") content = <SettingsScreen mode="block" go={go} />;
-  else if (screenName === "settings") content = <SettingsScreen mode={mode} go={go} />;
+  else if (screenName === "settings") content = <SettingsScreen mode={mode} go={go} onPasswordChanged={(token) => setToken(token, !!localStorage.getItem("twlan_token"))} onDeleted={onLogout} />;
+  else if (screenName === "buddies") content = <FriendsScreen go={go} />;
   else if (screenName === "ally") content = <AllyScreen village={village} mode={mode} go={go} />;
   else if (screenName === "info_village" && mode) content = <InfoVillageScreen id={mode} village={village} villages={villages} go={go} />;
   else if (screenName === "info_command" && mode) content = <InfoCommandScreen id={mode} village={village} villages={villages} go={go} onCancel={handleCancelCommand} />;

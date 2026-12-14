@@ -352,10 +352,36 @@ public class AchievementService {
                 accounts.findById(best.getAccountId()).ifPresent(a -> count(a, world, counter, 1)));
     }
 
+    // ---- admin: set an achievement's level --------------------------------------------------------------------
+
+    // Metrics the game recomputes on its own (refresh(), values()): a level set by hand would not stick.
+    static final Set<String> COMPUTED = Set.of("points", "rank_world", "rank_continent", "targets", "years", "tribe_days");
+
+    // Sets the counter behind the achievement so it shows exactly this level (0 takes it away). Achievements that
+    // share the counter change with it.
+    @Transactional
+    public void setLevel(Account account, World world, String key, int level) {
+        AchievementCatalog.Def d = AchievementCatalog.all().stream().filter(x -> x.key().equals(key)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown achievement: " + key));
+        if (!d.tracked() || COMPUTED.contains(d.metric())) throw new IllegalArgumentException("This achievement can't be set by hand.");
+        if (level < 0 || level > d.thresholds().length) throw new IllegalArgumentException("Level is 0 to " + d.thresholds().length);
+        long now = counters.findByAccountIdAndWorldIdAndCounterKey(account.getId(), world.getId(), d.metric()).map(AchievementCounter::getValue).orElse(0L);
+        long value = DAILY_REPEATS.contains(key) ? (level > 0 ? Math.max(now, 2) : Math.min(now, 1))
+                : level == 0 ? 0 : d.thresholds()[level - 1];
+        set(account, world, d.metric(), value);
+        Map<String, Long> v = values(account, world);
+        for (AchievementUnlock u : unlocks.findByAccountIdAndWorldId(account.getId(), world.getId())) {
+            AchievementCatalog.Def ud = AchievementCatalog.all().stream().filter(x -> x.key().equals(u.getAchievementKey())).findFirst().orElse(null);
+            if (ud != null && d.metric().equals(ud.metric()) && u.getUnlockLevel() > levelFor(ud, valueOf(ud, v))) unlocks.delete(u);
+        }
+        evaluate(account, world); // writes the unlock rows (the popup and the dates) for a raised level
+        live.toAccount(account, world.getId(), LiveUpdates.ACHIEVEMENTS);
+    }
+
     // ---- reading -------------------------------------------------------------------------------------------
 
     public record Entry(String key, String category, String group, String name, String description, String icon, boolean available,
-                        int level, int maxLevel, long value, long[] thresholds, boolean lowerIsBetter, Instant unlockedAt) {}
+                        int level, int maxLevel, long value, long[] thresholds, boolean lowerIsBetter, Instant unlockedAt, boolean editable) {}
 
     @Transactional(readOnly = true)
     public List<Entry> list(Account account, World world) {
@@ -369,7 +395,7 @@ public class AchievementService {
             long value = valueOf(d, v);
             int level = d.tracked() ? levelFor(d, value) : 0;
             out.add(new Entry(d.key(), d.category(), d.group(), d.name(), d.description(), d.icon(), d.tracked(), level,
-                    d.maxLevel(), value, d.thresholds(), d.lowerIsBetter(), latest.get(d.key())));
+                    d.maxLevel(), value, d.thresholds(), d.lowerIsBetter(), latest.get(d.key()), d.tracked() && !COMPUTED.contains(d.metric())));
         }
         return out;
     }

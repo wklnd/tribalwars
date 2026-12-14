@@ -4,6 +4,7 @@ import se.oscarwiklund.twlan2.backend.domain.Account;
 import se.oscarwiklund.twlan2.backend.domain.NpcProfile;
 import se.oscarwiklund.twlan2.backend.domain.World;
 import se.oscarwiklund.twlan2.backend.repo.NpcProfileRepository;
+import se.oscarwiklund.twlan2.backend.service.WorldSettings;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,7 +60,7 @@ public class NpcProfiles {
             NpcProfile p = new NpcProfile();
             p.setAccountId(npc.getId());
             p.setArchetype(defaultArchetype(npc.getId(), NpcDifficulty.of(world)).name());
-            p.setSkill(defaultSkill(npc.getId()));
+            p.setSkill(defaultSkill(npc.getId(), WorldSettings.number(world, "npcMaxSkill"))); // scaled down to the world's cap, keeps the spread
             return profiles.save(p);
         });
     }
@@ -69,6 +70,10 @@ public class NpcProfiles {
         Random r = new Random(accountId * 40503L + 7);
         r.nextDouble();
         return 0.35 + 0.65 * r.nextDouble();
+    }
+
+    public static double defaultSkill(long accountId, double maxPercent) {
+        return defaultSkill(accountId) * Math.max(0, Math.min(100, maxPercent)) / 100.0;
     }
 
     // The skill the NPC plays with: the difficulty's skill scaled by the NPC's own (a 0.5 NPC plays exactly at the preset's level).
