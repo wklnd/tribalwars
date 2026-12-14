@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-14
+- New world setting caps the skill of newly created NPCs.
+
 ## 2026-12-02
 - Only the admin can open new worlds.
 - Attacking your own villages no longer earns achievements.
