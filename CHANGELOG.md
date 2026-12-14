@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-14
+- Corrected the bonus villages help text in the world settings.
 - Cancelling a build order after catapults damaged the building refunds the full price again.
 - Map groups accept village coordinates of 1000 and above.
 - New world setting caps the skill of newly created NPCs.
