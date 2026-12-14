@@ -5,6 +5,7 @@
 #   twlan stop  [backend|frontend]     stop both (default) or one of them
 #   twlan restart [backend|frontend]
 #   twlan status
+#   twlan backup [dir]                 consistent copy of the save (backend/data) as a dated zip, also while it runs
 #
 # Logs: ~/.local/state/twlan/{backend,frontend}.log
 # The backend is bound to 127.0.0.1 (it also serves the admin API and the H2 console). The frontend binds to the Tailscale
@@ -97,6 +98,22 @@ stop_frontend() {
   echo "frontend: stopped"
 }
 
+# H2's own BACKUP TO: consistent even while the backend writes (AUTO_SERVER connects through the running app);
+# copying the .mv.db file directly can give a torn copy.
+backup() {
+  local dir="${1:-${TWLAN_BACKUP_DIR:-$STATE/backups}}" jar out
+  [ -f "$ROOT/backend/data/twlan2.mv.db" ] || { echo "backup:   no save at $ROOT/backend/data" >&2; return 1; }
+  jar="$(ls "$HOME"/.gradle/caches/modules-2/files-2.1/com.h2database/h2/*/*/h2-*.jar 2>/dev/null | grep -v sources | sort -V | tail -1)"
+  [ -n "$jar" ] || { echo "backup:   H2 jar not found; build the backend once (cd backend && ./gradlew bootJar)" >&2; return 1; }
+  mkdir -p "$dir" && dir="$(readlink -f "$dir")"
+  out="$dir/twlan2-$(date +%Y-%m-%d_%H%M%S).zip"
+  echo "backup:   writing $out ..."
+  java -cp "$jar" org.h2.tools.Shell -url "jdbc:h2:file:$ROOT/backend/data/twlan2;AUTO_SERVER=TRUE" -user sa -password "" \
+    -sql "BACKUP TO '$out'" >/dev/null || { echo "backup:   failed" >&2; rm -f "$out"; return 1; }
+  [ -s "$out" ] && unzip -tq "$out" >/dev/null || { echo "backup:   the zip is broken" >&2; return 1; }
+  echo "backup:   done ($(du -h "$out" | cut -f1))"
+}
+
 status() {
   local b f
   b="$(listener $BACKEND_PORT)"; f="$(listener $FRONTEND_PORT)"
@@ -105,6 +122,7 @@ status() {
 }
 
 cmd="${1:-}"; what="${2:-all}"
+[ "$cmd" = backup ] && { backup "${2:-}"; exit $?; }
 case "$what" in all|backend|frontend) ;; *) echo "twlan: unknown part '$what' (backend | frontend)" >&2; exit 2 ;; esac
 do_start() { [ "$what" != frontend ] && start_backend; [ "$what" != backend ] && start_frontend; return 0; }
 do_stop()  { [ "$what" != backend ] && stop_frontend;  [ "$what" != frontend ] && stop_backend;  return 0; }
@@ -113,5 +131,5 @@ case "$cmd" in
   stop)    do_stop ;;
   restart) do_stop; do_start ;;
   status)  status ;;
-  *) echo "usage: twlan start|stop|restart [backend|frontend]   |   twlan status" >&2; exit 2 ;;
+  *) echo "usage: twlan start|stop|restart [backend|frontend]   |   twlan status   |   twlan backup [dir]" >&2; exit 2 ;;
 esac

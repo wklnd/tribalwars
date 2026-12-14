@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-14
+- New `twlan backup` command saves a safe copy of the game.
 - New pages: Friends, Settings, Change password and Delete account.
 - Corrected the bonus villages help text in the world settings.
 - Cancelling a build order after catapults damaged the building refunds the full price again.
