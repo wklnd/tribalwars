@@ -212,9 +212,9 @@ public class BuildService {
         for (BuildQueueItem q : removed) {
             if (q.isDemolish()) continue; // a demolition cost nothing
             double mult = q.getCostMultiplier() != null ? q.getCostMultiplier() : 1.0;
-            village.setWood(Math.max(village.getWood(), Math.min(capacity, village.getWood() + q.getType().woodCost(q.getTargetLevel()) * mult)));
-            village.setClay(Math.max(village.getClay(), Math.min(capacity, village.getClay() + q.getType().clayCost(q.getTargetLevel()) * mult)));
-            village.setIron(Math.max(village.getIron(), Math.min(capacity, village.getIron() + q.getType().ironCost(q.getTargetLevel()) * mult)));
+            village.setWood(Math.max(village.getWood(), Math.min(capacity, village.getWood() + q.getType().woodCost(q.paidLevel()) * mult)));
+            village.setClay(Math.max(village.getClay(), Math.min(capacity, village.getClay() + q.getType().clayCost(q.paidLevel()) * mult)));
+            village.setIron(Math.max(village.getIron(), Math.min(capacity, village.getIron() + q.getType().ironCost(q.paidLevel()) * mult)));
         }
         for (BuildQueueItem q : removed) buildQueueItemRepository.deleteByIdSafe(q.getId());
 
@@ -254,9 +254,11 @@ public class BuildService {
         List<BuildQueueItem> byLevel = sameType.stream().sorted(item.isDemolish() ? step.reversed() : step).toList();
         List<Integer> levels = byLevel.stream().map(BuildQueueItem::getTargetLevel).toList();
         List<Double> paid = byLevel.stream().map(BuildQueueItem::getCostMultiplier).toList();
+        List<Integer> paidLevels = byLevel.stream().map(BuildQueueItem::getPaidLevel).toList();
         for (int i = 0; i < sameType.size(); i++) {
             sameType.get(i).setTargetLevel(levels.get(i));
             sameType.get(i).setCostMultiplier(paid.get(i));
+            sameType.get(i).setPaidLevel(paidLevels.get(i));
         }
         for (int i = 0; i < queue.size(); i++) {
             queue.get(i).setPosition(i);

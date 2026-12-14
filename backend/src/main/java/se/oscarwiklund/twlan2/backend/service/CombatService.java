@@ -420,6 +420,7 @@ public class CombatService {
                 if (q.getType() != type) continue;
                 if (!q.isDemolish()) next++;
                 else if (next - 1 >= BuildService.minLevel(type)) next--;
+                if (!q.isDemolish()) q.setPaidLevel(q.paidLevel()); // cancel() still refunds what was paid
                 q.setTargetLevel(next);
                 buildQueue.save(q);
             }
