@@ -20,7 +20,7 @@ If you're interested in becoming more involved in the project, feel free to pick
 
 ## The World
 
-TWLAN2 recreates the classic Tribal Wars experience as a persistent, singleplayer world.
+TribalWars Lan recreates the classic Tribal Wars experience as a persistent, singleplayer world.
 
 Multiple worlds can run side by side, each with its own speed and population. AI-controlled villages and tribes develop, recruit armies, scout, farm, retaliate and conquer on their own. Wars can start, villages can change hands, and the world continues to evolve even when no human player is online.
 
