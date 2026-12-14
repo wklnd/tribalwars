@@ -11,6 +11,7 @@ import {
   sceneLevels, visualImages,
 } from "../lib/overview";
 import { hashOf } from "../lib/nav";
+import { setPref } from "../lib/prefs";
 
 /* Mirrors templates/twlan/controllers/game/overview/*.php of the original game (rendered markup, ids, classes, texts).
    Behaviour that the original does in VillageOverview.js / upgrade_building.js is reproduced in React state. */
@@ -651,8 +652,8 @@ export function OverviewScreen({ village, go, onBuild, busy, onCancelBuild, onRe
   const [collapsed, setCollapsed] = useState(() => lsGet("twlan_ov_collapsed", {}));
   const [dragId, setDragId] = useState(null);
 
-  const setVisual = (v) => { lsSet("twlan_ov_visual", v); setVisualState(v); };
-  const setShowLevels = (v) => { lsSet("twlan_ov_labels", v); setShowLevelsState(v); };
+  const setVisual = (v) => { setPref("twlan_ov_visual", v); setVisualState(v); };
+  const setShowLevels = (v) => { setPref("twlan_ov_labels", v); setShowLevelsState(v); };
   const saveOrder = (o) => { lsSet("twlan_ov_order", o); setOrder(o); };
   const toggle = (id) => {
     const next = { ...collapsed, [id]: !collapsed[id] };

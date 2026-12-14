@@ -2,6 +2,8 @@ package se.oscarwiklund.twlan2.backend.service;
 
 import se.oscarwiklund.twlan2.backend.domain.Account;
 import se.oscarwiklund.twlan2.backend.domain.AuthSession;
+import se.oscarwiklund.twlan2.backend.domain.AccountPrefs;
+import se.oscarwiklund.twlan2.backend.repo.AccountPrefsRepository;
 import se.oscarwiklund.twlan2.backend.repo.AccountRepository;
 import se.oscarwiklund.twlan2.backend.repo.AuthSessionRepository;
 import org.slf4j.Logger;
@@ -33,11 +35,13 @@ public class AuthService {
     private final AuthSessionRepository sessions;
     private final WorldService worldService;
     private final TransactionTemplate touchTx;
+    private final AccountPrefsRepository prefs;
 
     private static final Logger LOG = LoggerFactory.getLogger(AuthService.class);
 
     public AuthService(AccountRepository accounts, AuthSessionRepository sessions, WorldService worldService,
-                       PlatformTransactionManager txManager) {
+                       PlatformTransactionManager txManager, AccountPrefsRepository prefs) {
+        this.prefs = prefs;
         this.accounts = accounts;
         this.sessions = sessions;
         this.worldService = worldService;
@@ -52,9 +56,7 @@ public class AuthService {
         if (!NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("The user name must be 4 to 50 characters long and may only contain letters, digits, '_', '-' and '.'.");
         }
-        if (password == null || password.length() < 4 || password.length() > 50) {
-            throw new IllegalArgumentException("The password must be 4 to 50 characters long.");
-        }
+        checkPassword(name, password);
         if (accounts.findByUsernameLower(name.toLowerCase()).isPresent()) {
             throw new IllegalArgumentException("The requested user name is already being used!");
         }
@@ -73,6 +75,44 @@ public class AuthService {
             }
         }
         return new Login(account, newSession(account));
+    }
+
+    private static void checkPassword(String name, String password) {
+        if (password == null || password.length() < 4 || password.length() > 50) {
+            throw new IllegalArgumentException("The password must be 4 to 50 characters long.");
+        }
+        if (password.equalsIgnoreCase(name)) throw new IllegalArgumentException("The password may not be the same as your user name!");
+    }
+
+    // Ends every session of the account (other browsers are logged out) and returns a new token for this one.
+    @Transactional
+    public String changePassword(Account account, String current, String next) {
+        Account a = accounts.findById(account.getId()).orElseThrow();
+        if (current == null || !PasswordHasher.matches(current, a.getPasswordHash())) throw new IllegalArgumentException("The current password is wrong.");
+        checkPassword(a.getUsername(), next);
+        a.setPasswordHash(PasswordHasher.hash(next));
+        accounts.save(a);
+        sessions.deleteByAccountId(a.getId());
+        return newSession(a);
+    }
+
+    public boolean passwordMatches(Account account, String password) {
+        return password != null && accounts.findById(account.getId()).map(a -> PasswordHasher.matches(password, a.getPasswordHash())).orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public String prefs(Account account) {
+        return prefs.findById(account.getId()).map(AccountPrefs::getPrefs).orElse(null);
+    }
+
+    @Transactional
+    public void savePrefs(Account account, String json) {
+        String text = json == null ? "" : json.trim();
+        if (!text.startsWith("{") || !text.endsWith("}") || text.length() > 4000) throw new IllegalArgumentException("Invalid settings.");
+        AccountPrefs p = prefs.findById(account.getId()).orElseGet(AccountPrefs::new);
+        p.setAccountId(account.getId());
+        p.setPrefs(text);
+        prefs.save(p);
     }
 
     @Transactional

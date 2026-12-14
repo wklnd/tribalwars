@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-14
+- New pages: Friends, Settings, Change password and Delete account.
 - Corrected the bonus villages help text in the world settings.
 - Cancelling a build order after catapults damaged the building refunds the full price again.
 - Map groups accept village coordinates of 1000 and above.

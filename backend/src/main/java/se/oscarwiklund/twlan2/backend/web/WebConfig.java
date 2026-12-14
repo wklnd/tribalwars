@@ -98,7 +98,7 @@ public class WebConfig implements WebMvcConfigurer {
     private boolean isClosedWorldMutation(HttpServletRequest request) {
         if ("GET".equals(request.getMethod())) return false;
         String path = request.getRequestURI();
-        if (path.startsWith("/api/admin") || path.startsWith("/api/auth")) return false;
+        if (path.startsWith("/api/admin") || path.startsWith("/api/auth") || path.startsWith("/api/account") || path.startsWith("/api/friends")) return false;
         Long worldId = WorldContext.get();
         return worldId != null && victoryService.isClosed(worldId);
     }

@@ -637,13 +637,35 @@ public class AdminService {
     public void deleteAccount(Long id, Account actor) {
         Account a = account(id);
         if (a.getId().equals(actor.getId())) throw new IllegalArgumentException("You cannot delete your own account");
+        purgeAccount(a, false);
+    }
+
+    // settings:delete: the player's villages stay on the map as barbarian villages (like an abandoned account).
+    @Transactional
+    public void deleteOwnAccount(Account me) {
+        Account a = account(me.getId());
+        if (a.isAdmin()) throw new IllegalArgumentException("The admin account cannot be deleted.");
+        purgeAccount(a, true);
+    }
+
+    private void purgeAccount(Account a, boolean keepVillages) {
         tribes.deleteAccountData(a);
         groups.deleteAccountData(a.getId());
         mapGroups.deleteAccountData(a.getId());
         villageNotes.deleteAccountData(a.getId());
         mail.deleteAccountData(a.getId());
-        villages.findByOwner(a).forEach(this::deleteVillageData);
+        for (Village v : villages.findByOwner(a)) {
+            if (!keepVillages) { deleteVillageData(v); continue; }
+            market.dropVillage(v.getId());
+            support.villageAbandoned(v);
+            v.setOwner(null);
+            v.setOwnerType(OwnerType.BARBARIAN);
+            villages.save(v);
+        }
         sessions.deleteByAccountId(a.getId());
+        reports.deleteAll(reports.findByAccountId(a.getId()));
+        jdbc.update("DELETE FROM friendship WHERE requester_id = ? OR target_id = ?", a.getId(), a.getId());
+        jdbc.update("DELETE FROM account_prefs WHERE account_id = ?", a.getId());
         achievements.deleteAccountData(a.getId());
         stats.deleteAccountData(a.getId());
         nobles.deleteAccountData(a.getId());
