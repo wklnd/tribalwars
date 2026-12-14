@@ -305,6 +305,12 @@ api.admin = {
   setAdmin: (id, admin) => adminRequest("/accounts/" + id + "/admin", "POST", { admin }),
   setPassword: (id, password) => adminRequest("/accounts/" + id + "/password", "POST", { password }),
   deleteAccount: (id) => adminRequest("/accounts/" + id, "DELETE"),
+  playerData: (worldId, accountId) => adminRequest("/worlds/" + worldId + "/players/" + accountId + "/data"),
+  deletePlayerReports: (worldId, accountId, ids) => adminRequest("/worlds/" + worldId + "/players/" + accountId + "/reports/delete", "POST", { ids }),
+  playerMail: (worldId, accountId, threadId) => adminRequest("/worlds/" + worldId + "/players/" + accountId + "/mail/" + threadId),
+  deletePlayerMail: (worldId, accountId, threadId) => adminRequest("/worlds/" + worldId + "/players/" + accountId + "/mail/" + threadId, "DELETE"),
+  setPlayerAchievement: (worldId, accountId, key, level) => adminRequest("/worlds/" + worldId + "/players/" + accountId + "/achievements/" + key, "PUT", { level }),
+  mailAll: (worldId, body) => adminRequest("/worlds/" + worldId + "/mail", "POST", body),
   createRandomBarbarians: (worldId, body) => adminRequest("/worlds/" + worldId + "/barbarians/random", "POST", body),
   randomVillagePreview: (development) => adminRequest("/random-village-preview", "POST", { development }),
 };

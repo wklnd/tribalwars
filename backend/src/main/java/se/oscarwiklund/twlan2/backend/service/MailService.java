@@ -445,6 +445,56 @@ public class MailService {
         return recipients.size();
     }
 
+    // Admin announcement: one circular mail to every real player with a village in the world. Returns the number of recipients.
+    @Transactional
+    public int sendToAll(Account sender, World world, String subject, String body) {
+        String subj = subjectOf(subject);
+        String text = clean(body, MAX_BODY, "a message");
+        Map<Long, Account> recipients = new LinkedHashMap<>();
+        for (Village v : villages.findByWorldAndOwnerType(world, OwnerType.PLAYER)) {
+            Account a = v.getOwner();
+            if (a != null && !a.isNpc() && !a.getId().equals(sender.getId())) recipients.putIfAbsent(a.getId(), a);
+        }
+        if (recipients.isEmpty()) throw new IllegalArgumentException("Nobody in this world could receive this.");
+        MailThread t = new MailThread();
+        t.setWorldId(world.getId());
+        t.setSubject(subj);
+        t.setMass(true);
+        t = threads.save(t);
+        MailMessage m = append(t, sender, text);
+        join(t, sender, m.getId());
+        for (Account r : recipients.values()) {
+            join(t, r, 0);
+            live.toAccount(r, world.getId(), LiveUpdates.MAIL);
+        }
+        return recipients.size();
+    }
+
+    // ---- admin: a player's mail, read without marking anything read ------------------------------------------------
+
+    public record AdminThread(Long id, String subject, boolean mass, Instant lastAt, int messages, List<String> participants) {}
+
+    @Transactional(readOnly = true)
+    public List<AdminThread> threadsOf(Account account, World world) {
+        List<AdminThread> out = new ArrayList<>();
+        for (Mine m : mine(account, world)) {
+            List<Long> ids = participants.findByThreadId(m.t().getId()).stream().map(MailParticipant::getAccountId).toList();
+            Map<Long, String> names = names(ids);
+            out.add(new AdminThread(m.t().getId(), m.t().getSubject(), m.t().isMass(), m.newest().getSentAt(),
+                    messages.findByThreadIdOrderByIdAsc(m.t().getId()).size(), m.t().isMass() ? List.of() : ids.stream().map(i -> name(names, i)).toList()));
+        }
+        return out;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Message> messagesOf(Account account, World world, Long id) {
+        thread(id, world);
+        participation(id, account);
+        List<MailMessage> ms = messages.findByThreadIdOrderByIdAsc(id);
+        Map<Long, String> names = names(ms.stream().map(MailMessage::getSenderId).toList());
+        return ms.stream().map(m -> new Message(m.getId(), m.getSenderId(), name(names, m.getSenderId()), m.getBody(), m.getSentAt(), account.getId().equals(m.getSenderId()))).toList();
+    }
+
     // ---- cleanup ---------------------------------------------------------------------------------------------------
 
     @Transactional

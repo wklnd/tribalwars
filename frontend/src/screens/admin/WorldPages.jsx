@@ -208,6 +208,7 @@ export function WorldPlayers({ world, go }) {
                   <td className="num">{fmtInt(p.points)}</td>
                   <td className="num">{fmtInt(p.villages)}</td>
                   <td className="acts">
+                    <NavLink go={go} to={`w/${world.id}/players/${p.accountId}`} className="btn sm"><Icon name="db" size={14} /> Data</NavLink>{" "}
                     <NavLink go={go} to={`w/${world.id}/players/delete/${p.accountId}`} className="btn sm danger-ghost"><Icon name="trash" size={14} /> Remove</NavLink>
                   </td>
                 </tr>

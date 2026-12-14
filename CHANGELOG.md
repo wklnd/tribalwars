@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-14
+- Admin panel: mail all players of a world, and view or clean up a player's reports, mail and achievements.
 - The game no longer freezes for minutes when started after a long break.
 - New `twlan backup` command saves a safe copy of the game.
 - New pages: Friends, Settings, Change password and Delete account.

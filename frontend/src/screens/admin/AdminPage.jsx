@@ -8,6 +8,7 @@ import { WorldTribes } from "./TribePages.jsx";
 import { NpcAi } from "./NpcPages.jsx";
 import { VillageEdit } from "./VillagePages.jsx";
 import { VillageCreate } from "./VillageCreate.jsx";
+import { PlayerData, WorldMail } from "./PlayerPages.jsx";
 
 /* Admin panel of the game (dark sidebar + light content). Sub-pages live in the hash below "#admin":
    #admin  #admin/players  #admin/create_world  #admin/w/<id>  #admin/w/<id>/players
@@ -38,8 +39,10 @@ export function parsePath(path) {
     if (p[2] === "players") {
       if (p[3] === "delete" && p[4]) return { page: "delete_player", worldId: id, accountId: p[4], nav: base + "/players" };
       if (p[3] === "npcs") return { page: "npcs", worldId: id, nav: base + "/players/npcs" };
+      if (p[3]) return { page: "player_data", worldId: id, accountId: p[3], nav: base + "/players" };
       return { page: "w_players", worldId: id, nav: base + "/players" };
     }
+    if (p[2] === "mail") return { page: "w_mail", worldId: id, nav: base + "/mail" };
     if (p[2] === "npc-ai") return { page: "npc_ai", worldId: id, nav: base + "/npc-ai" };
     if (p[2] === "tribes") return { page: "w_tribes", worldId: id, nav: base + "/tribes" };
     if (p[2] === "villages") {
@@ -71,6 +74,7 @@ function WorldNav({ world, route, go }) {
     ["NPC players", b + "/players/npcs"],
     ["NPC AI", b + "/npc-ai"],
     ["Tribes", b + "/tribes"],
+    ["Mail all players", b + "/mail"],
     ["Villages", b + "/villages"],
     ["Create villages", b + "/villages/create"],
   ];
@@ -106,6 +110,8 @@ function crumbs(route, world) {
         world: ["Settings"],
         w_players: ["Players"],
         delete_player: ["Players", "Remove"],
+        player_data: ["Players", "Data"],
+        w_mail: ["Mail all players"],
         npcs: ["NPC players"],
         npc_ai: ["NPC AI"],
         w_tribes: ["Tribes"],
@@ -207,6 +213,8 @@ export function AdminPage({ account, onExit }) {
         if (route.page === "world") content = <WorldSettings key={world.id} world={world} catalog={catalog} reloadWorlds={reloadWorlds} go={go} />;
         else if (route.page === "w_players") content = <WorldPlayers key={key} world={world} go={go} />;
         else if (route.page === "delete_player") content = <DeletePlayer key={key} world={world} accountId={route.accountId} go={go} />;
+        else if (route.page === "player_data") content = <PlayerData key={key} world={world} accountId={route.accountId} go={go} />;
+        else if (route.page === "w_mail") content = <WorldMail key={key} world={world} />;
         else if (route.page === "npcs") content = <CreateNpcs key={key} world={world} go={go} />;
         else if (route.page === "npc_ai") content = <NpcAi key={key} world={world} go={go} />;
         else if (route.page === "w_tribes") content = <WorldTribes key={key} world={world} go={go} />;
