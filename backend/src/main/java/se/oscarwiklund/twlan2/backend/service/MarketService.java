@@ -272,10 +272,11 @@ public class MarketService {
         switch (r) { case WOOD -> t.setBackWood(n); case CLAY -> t.setBackClay(n); case IRON -> t.setBackIron(n); }
     }
 
-    // NPC offers run out of time; the goods go back to their village.
+    // NPC offers run out of time; the goods go back to their village. At most 50 per tick: after a long downtime
+    // thousands are due, and doing them in one transaction stalled the game for minutes (each one queries).
     @Transactional
     public void expireOffers(Instant now) {
-        for (MarketOffer o : offers.findByExpiresAtBefore(now)) {
+        for (MarketOffer o : offers.findTop50ByExpiresAtBeforeOrderByExpiresAtAsc(now)) {
             villages.findById(o.getVillageId()).ifPresent(v -> { deliver(v, o.getSellResource(), o.getSellAmount() * o.getRemaining()); notifyMarket(v); });
             offers.delete(o);
         }

@@ -74,7 +74,8 @@ public class TickService {
     }
 
     void processBuildQueues(Instant now) {
-        List<BuildQueueItem> due = buildQueueItemRepository.findByCompletesAtLessThanEqual(now);
+        // at most 50 per tick (see processMovements); each completes at its own time, so the delay changes nothing
+        List<BuildQueueItem> due = buildQueueItemRepository.findTop50ByCompletesAtLessThanEqualOrderByCompletesAtAsc(now);
         for (BuildQueueItem item : due) {
             completeBuildItem(item, now);
         }
@@ -188,8 +189,10 @@ public class TickService {
         unitStockRepository.save(stock);
     }
 
+    // At most 50 per tick, in arrival order: after a long downtime hundreds are due, and one transaction for all of
+    // them stalled the game for a minute; the rest follow in the next ticks.
     private void processMovements(Instant now) {
-        for (Movement movement : movementRepository.findByArrivesAtLessThanEqualOrderByArrivesAtAscIdAsc(now)) {
+        for (Movement movement : movementRepository.findTop50ByArrivesAtLessThanEqualOrderByArrivesAtAscIdAsc(now)) {
             // an earlier arrival in this same tick may have removed it (a conquest drops the old owner's commands)
             if (!movementRepository.existsById(movement.getId())) continue;
             live.village(movement.getOriginVillage());

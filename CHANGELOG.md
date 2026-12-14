@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-14
+- The game no longer freezes for minutes when started after a long break.
 - New `twlan backup` command saves a safe copy of the game.
 - New pages: Friends, Settings, Change password and Delete account.
 - Corrected the bonus villages help text in the world settings.

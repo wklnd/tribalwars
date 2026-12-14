@@ -12,7 +12,7 @@ import java.util.List;
 
 public interface BuildQueueItemRepository extends JpaRepository<BuildQueueItem, Long> {
     List<BuildQueueItem> findByVillageOrderByPositionAsc(Village village);
-    List<BuildQueueItem> findByCompletesAtLessThanEqual(Instant now);
+    List<BuildQueueItem> findTop50ByCompletesAtLessThanEqualOrderByCompletesAtAsc(Instant now);
 
     // A plain JPQL delete-by-id, unlike delete(entity): it does not assert a row was actually affected, so it
     // is safe when the tick's own completion and a player's cancel/finish race to delete the same row - one of

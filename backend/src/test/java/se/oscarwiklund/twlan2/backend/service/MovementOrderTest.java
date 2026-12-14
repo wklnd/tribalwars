@@ -48,7 +48,7 @@ class MovementOrderTest {
         Movement clear = attack(home, camp, UnitType.AXE, t.plusMillis(200));
         Movement fake = attack(home, camp, UnitType.RAM, t.plusMillis(200));
 
-        List<Long> due = movements.findByArrivesAtLessThanEqualOrderByArrivesAtAscIdAsc(Instant.now()).stream()
+        List<Long> due = movements.findTop50ByArrivesAtLessThanEqualOrderByArrivesAtAscIdAsc(Instant.now()).stream()
                 .map(Movement::getId)
                 .filter(id -> List.of(noble.getId(), clear.getId(), fake.getId()).contains(id))
                 .toList();
