@@ -232,7 +232,7 @@ export function AdminPage({ account, onExit }) {
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">N</span>
           <div>
-            <strong>nilz clone</strong>
+            <strong>Tribal Wars</strong>
             <small>tribalwars admin</small>
           </div>
         </div>
