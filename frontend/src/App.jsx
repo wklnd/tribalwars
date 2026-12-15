@@ -458,7 +458,7 @@ export default function App() {
   else if (screenName === "mail") content = <MailScreen mode={mode} go={go} />;
   else if (screenName === "info_player" && mode === "block") content = <SettingsScreen mode="block" go={go} />;
   else if (screenName === "settings") content = <SettingsScreen mode={mode} go={go} onPasswordChanged={(token) => setToken(token, !!localStorage.getItem("twlan_token"))} onDeleted={onLogout} />;
-  else if (screenName === "buddies") content = <FriendsScreen go={go} />;
+  else if (screenName === "buddies") content = <FriendsScreen go={go} onChanged={refreshVillage} />;
   else if (screenName === "ally") content = <AllyScreen village={village} mode={mode} go={go} />;
   else if (screenName === "info_village" && mode) content = <InfoVillageScreen id={mode} village={village} villages={villages} go={go} />;
   else if (screenName === "info_command" && mode) content = <InfoCommandScreen id={mode} village={village} villages={villages} go={go} onCancel={handleCancelCommand} />;
@@ -510,7 +510,7 @@ export default function App() {
             <td className="topbar left" />
             <td className="topbar center">
               <ErrorBoundary resetKey={fetchedAt} fallback={() => null}>
-                <TopMenu go={go} unreadReports={unreadReports} newForumPost={village?.newForumPost ?? false} newMails={village?.newMails ?? 0} points={standing.points} rank={standing.rank} />
+                <TopMenu go={go} unreadReports={unreadReports} newForumPost={village?.newForumPost ?? false} newMails={village?.newMails ?? 0} friendRequests={village?.friendRequests ?? 0} points={standing.points} rank={standing.rank} />
               </ErrorBoundary>
             </td>
             <td className="topbar right" />

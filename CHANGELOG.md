@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-15
+- Pending friend requests now show as a count next to Profile and Friends in the menu.
 - Computer players no longer stop scouting you again right after a scouting pause ends.
 
 ## 2026-12-14

@@ -52,6 +52,7 @@ public class GameFacade {
     private final SupportService supportService;
     private final ForumService forumService;
     private final MailService mailService;
+    private final FriendshipRepository friendships;
     private final MarketService marketService;
     private final VictoryService victoryService;
 
@@ -61,11 +62,13 @@ public class GameFacade {
                        CombatReportRepository combatReportRepository, VillageService villageService,
                        GameSettings settings, WorldRepository worldRepository, TrainService trainService,
                        PaladinProfileRepository paladinProfileRepository, NobleService nobleService,
-                       ResearchService researchService, SupportService supportService, ForumService forumService, MarketService marketService, MailService mailService, VictoryService victoryService) {
+                       ResearchService researchService, SupportService supportService, ForumService forumService, MarketService marketService, MailService mailService, VictoryService victoryService,
+                       FriendshipRepository friendships) {
         this.victoryService = victoryService;
         this.marketService = marketService;
         this.forumService = forumService;
         this.mailService = mailService;
+        this.friendships = friendships;
         this.supportService = supportService;
         this.researchService = researchService;
         this.nobleService = nobleService;
@@ -232,7 +235,8 @@ public class GameFacade {
                 (int) mailService.unreadCount(village.getOwner(), village.getWorld()),
                 bonusCode(village),
                 worldVictoryDto(village.getWorld()),
-                village.getWorld() == null ? 1000 : (int) WorldSettings.number(village.getWorld(), "mapSize")
+                village.getWorld() == null ? 1000 : (int) WorldSettings.number(village.getWorld(), "mapSize"),
+                village.getOwner() == null ? 0 : (int) friendships.countByTargetIdAndAcceptedFalse(village.getOwner().getId())
         );
     }
 

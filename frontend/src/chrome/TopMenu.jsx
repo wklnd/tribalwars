@@ -109,7 +109,7 @@ export const MENU = [
   },
 ];
 
-export function DropDown({ items, go, playerName }) {
+export function DropDown({ items, go, playerName, counts = {} }) {
   return (
     <table cellSpacing="0" className="menu_column">
       <tbody>
@@ -118,7 +118,7 @@ export function DropDown({ items, go, playerName }) {
             <td className="menu-column-item">
               <a href={hashOf(target)} onClick={(e) => go(e, target)}>
                 {label === "__player__" ? playerName : label}
-                {badge && <span className={badge}> </span>}
+                {badge && <span className={badge}>{counts[target] > 0 ? ` (${counts[target]})` : " "}</span>}
               </a>
             </td>
           </tr>
@@ -134,7 +134,7 @@ export function DropDown({ items, go, playerName }) {
   );
 }
 
-export function TopMenu({ go, unreadReports = 0, newForumPost = false, newMails = 0, points, playerName = PLAYER_NAME, rank = 1 }) {
+export function TopMenu({ go, unreadReports = 0, newForumPost = false, newMails = 0, friendRequests = 0, points, playerName = PLAYER_NAME, rank = 1 }) {
   return (
     <div id="topContainer">
       <table id="topTable" style={{ textAlign: "center" }} cellSpacing="0">
@@ -163,7 +163,7 @@ export function TopMenu({ go, unreadReports = 0, newForumPost = false, newMails 
                         );
                       }
                       const dropdown = !item.ally && item.children && (
-                        <DropDown items={item.children} go={go} playerName={playerName} />
+                        <DropDown items={item.children} go={go} playerName={playerName} counts={{ buddies: friendRequests }} />
                       );
                       if (item.ranking) {
                         return (
@@ -185,7 +185,7 @@ export function TopMenu({ go, unreadReports = 0, newForumPost = false, newMails 
                               <span id="new_report" className={"icon header new_report" + (unreadReports > 0 ? "" : "_faded")} />
                             )}
                             {item.mail && newMails > 0 && <span className="icon header new_mail" title="New mail" />}
-                            {item.profile ? <> {item.label} <span id="menu_counter_profile" className="badge" /></> : item.label}
+                            {item.profile ? <> {item.label} <span id="menu_counter_profile" className="badge">{friendRequests > 0 ? `(${friendRequests})` : ""}</span></> : item.label}
                             {item.reports && (
                               <>
                                 {" "}

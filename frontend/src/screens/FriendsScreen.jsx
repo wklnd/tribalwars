@@ -12,7 +12,7 @@ const ago = (iso) => {
   return Math.floor(min / 1440) + " days ago";
 };
 
-export function FriendsScreen({ go }) {
+export function FriendsScreen({ go, onChanged }) {
   const [list, setList] = useState(null);
   const [name, setName] = useState("");
   const [error, setError] = useState(null);
@@ -23,7 +23,7 @@ export function FriendsScreen({ go }) {
 
   const run = (p) => {
     setError(null);
-    return p.then(setList).catch((e) => setError(e.message));
+    return p.then((l) => { setList(l); onChanged?.(); }).catch((e) => setError(e.message));
   };
   const add = (e) => {
     e.preventDefault();
