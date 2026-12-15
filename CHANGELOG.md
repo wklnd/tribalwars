@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-15
+- Computer players no longer stop scouting you again right after a scouting pause ends.
+
 ## 2026-12-14
 - Admin panel: mail all players of a world, and view or clean up a player's reports, mail and achievements.
 - The game no longer freezes for minutes when started after a long break.

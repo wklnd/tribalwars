@@ -454,7 +454,7 @@ public class NpcMilitary {
         if (!d.scouts() || scouts < MIN_SCOUTS) return 0;
         if (i != null && i.getScoutPausedUntil() != null) {
             if (now.isBefore(i.getScoutPausedUntil())) return 0;
-            intel.resumeScouting(me.getId(), t.getId()); // the pause is over: failed runs are counted afresh
+            intel.resumeScouting(t.getWorld(), me.getId(), t); // the pause is over: failed runs are counted afresh
             i.setFailedScouts(0);
             i.setScoutPausedUntil(null);
         }

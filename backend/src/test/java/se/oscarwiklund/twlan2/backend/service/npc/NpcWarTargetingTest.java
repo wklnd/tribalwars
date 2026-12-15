@@ -168,6 +168,24 @@ class NpcWarTargetingTest {
         assertTrue(sent.stream().noneMatch(NpcWarTargetingTest::scoutsOnly), "no scouts while the player's villages are paused");
     }
 
+    // The pause ended at one village: the failed runs counted at the player's other villages were reset too, so a single
+    // new failure does not pause scouting again at once.
+    @Test
+    void anEndedPauseCountsAfreshAtEveryVillageOfThePlayer() {
+        hostility.raise(world, npc, human, 4); // RAID
+        Village second = village(human, 103, 103);
+        intel.scoutsLost(world, npc, humanHome, 15);
+        intel.scoutsLost(world, npc, second, 15);
+        for (NpcIntel r : intelRows.findByAccountId(npc.getId())) {
+            r.setScoutPausedUntil(Instant.now().minusSeconds(1)); // the pause is over
+            intelRows.save(r);
+        }
+        intel.resumeScouting(world, npc.getId(), humanHome);
+        intel.scoutsLost(world, npc, humanHome, 15);
+        NpcIntel row = intelRows.findByAccountIdAndTargetVillageId(npc.getId(), humanHome.getId()).orElseThrow();
+        assertNull(row.getScoutPausedUntil(), "one failure after the pause must not pause again");
+    }
+
     // An NPC with several villages: in one NPC tick each village took its turn before any scouts came back, so every one
     // of them sent a party (all of them dying meant a burst of failed runs before the pause could stop it).
     @Test

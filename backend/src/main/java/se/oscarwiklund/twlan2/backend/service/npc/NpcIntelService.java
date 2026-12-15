@@ -138,8 +138,7 @@ public class NpcIntelService {
         }
         i.setFailedScouts(i.getFailedScouts() + 1);
         Instant now = Instant.now();
-        List<Village> theirs = target.getOwner() == null ? List.of(target)
-                : villages.findByOwner(target.getOwner()).stream().filter(v -> world.getId().equals(v.getWorld().getId())).toList();
+        List<Village> theirs = villagesOfOwner(world, target);
         Set<Long> ids = new HashSet<>();
         for (Village v : theirs) ids.add(v.getId());
         int failed = i.getFailedScouts();
@@ -157,6 +156,12 @@ public class NpcIntelService {
         }
     }
 
+    private List<Village> villagesOfOwner(World world, Village target) {
+        if (target.getOwner() == null) return List.of(target);
+        return villages.findByOwner(target.getOwner()).stream()
+                .filter(v -> v.getWorld() != null && world.getId().equals(v.getWorld().getId())).toList();
+    }
+
     // A scouted war target is too strong to attack: remember the army's power the first time, see saving().
     @Transactional
     public void tooStrong(Long accountId, Long targetVillageId, double armyPower) {
@@ -168,14 +173,17 @@ public class NpcIntelService {
         });
     }
 
-    // The scouting pause is over: start counting failed runs afresh.
+    // The scouting pause is over: start counting failed runs afresh at every village of that player (the count is per player).
     @Transactional
-    public void resumeScouting(Long accountId, Long targetVillageId) {
-        intel.findByAccountIdAndTargetVillageId(accountId, targetVillageId).ifPresent(i -> {
+    public void resumeScouting(World world, Long accountId, Village target) {
+        Set<Long> ids = new HashSet<>();
+        for (Village v : villagesOfOwner(world, target)) ids.add(v.getId());
+        for (NpcIntel i : intel.findByAccountId(accountId)) {
+            if (!ids.contains(i.getTargetVillageId())) continue;
             i.setFailedScouts(0);
             i.setScoutPausedUntil(null);
             intel.save(i);
-        });
+        }
     }
 
     // A battle at the target: after a win its garrison is gone; after a loss the NPC knows less than before.
