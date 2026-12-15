@@ -135,5 +135,10 @@ The Compose setup builds the Java backend and React frontend, with the frontend 
 
 The project is intended for personal and private use.
 
+## Special Thanks
+- Elliandr
+- EmboxCopilotAccount
+- ToMattBan
+
 
 **Note: Hosting this on a publicly accessible server is strongly discouraged and is not something we recommend.**
