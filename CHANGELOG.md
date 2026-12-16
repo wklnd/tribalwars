@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+Login works behind an HTTPS reverse proxy, and the database console is off unless started with the twlan script.
 - The README uses the new name too.
 - The game is now called Tribal Wars Lan.
 - New world setting caps how developed newly joining computer players are.
