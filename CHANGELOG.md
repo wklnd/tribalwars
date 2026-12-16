@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Automatic backups run once a day and can be turned off with the start option --game.auto-backup-keep=0.
 - Automatic daily backups (the last 7 are kept), a Docker health check, capped Docker logs, and the frontend lint runs in CI.
 - Removed two unused computer-player intel fields.
 - Changing a world's speed now also speeds up (or slows down) builds, recruiting and marches already under way.

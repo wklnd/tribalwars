@@ -45,18 +45,18 @@ public class BackupService {
         this.dir = dir(env);
         this.dbFile = dbFile(env);
         this.autoKeep = env.getProperty("game.auto-backup-keep", Integer.class, 7);
-        this.autoOn = env.getProperty("game.auto-backup-hours", Double.class, 24.0) > 0;
+        this.autoOn = autoKeep > 0;
     }
 
-    // Every game.auto-backup-hours (0 = off); only the newest game.auto-backup-keep automatic ones stay.
-    @Scheduled(fixedDelayString = "#{T(java.lang.Math).max(60000, T(java.lang.Math).round(${game.auto-backup-hours:24} * 3600000))}", initialDelay = 3_600_000)
+    // Every game.auto-backup-ms (a day); only the newest game.auto-backup-keep automatic ones stay (0 = no automatic backups).
+    @Scheduled(fixedDelayString = "${game.auto-backup-ms:86400000}", initialDelay = 3_600_000)
     public void autoBackup() {
         if (!autoOn || dbFile == null) return;
         try {
             Backup b = create("-auto");
             LOG.info("Automatic backup {} ({} bytes)", b.name(), b.sizeBytes());
             List<Backup> autos = list().stream().filter(x -> x.name().endsWith("-auto.zip")).toList();
-            for (Backup old : autos.subList(Math.min(autos.size(), Math.max(1, autoKeep)), autos.size())) Files.deleteIfExists(dir.resolve(old.name()));
+            for (Backup old : autos.subList(Math.min(autos.size(), autoKeep), autos.size())) Files.deleteIfExists(dir.resolve(old.name()));
         } catch (Exception e) {
             LOG.error("Automatic backup failed", e);
         }
