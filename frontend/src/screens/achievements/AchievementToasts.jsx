@@ -6,6 +6,7 @@ import { useLiveTopic, usePollMs } from "../../lib/live";
 import { AwardImage, iconOf } from "./AchievementsScreen";
 
 const SHOW_MS = 9000;
+const MAX_SHOWN = 2; // more at once collapse into one "and N more" popup
 
 export function AchievementToasts({ enabled, go }) {
   const [toasts, setToasts] = useState([]);
@@ -41,9 +42,10 @@ export function AchievementToasts({ enabled, go }) {
   }, [enabled, pollMs]);
 
   if (!toasts.length) return null;
+  const more = toasts.length - MAX_SHOWN;
   return (
     <div id="side-notification-container">
-      {toasts.map((t, i) => (
+      {toasts.slice(0, MAX_SHOWN).map((t, i) => (
         <div
           key={t.id}
           className="side-notification side-notification-visible"
@@ -64,6 +66,17 @@ export function AchievementToasts({ enabled, go }) {
           </div>
         </div>
       ))}
+      {more > 0 && (
+        <div
+          className="side-notification side-notification-visible"
+          style={{ position: "relative", marginTop: 4, height: 40 }}
+          onClick={() => { setToasts([]); go?.(null, "info_player:awards"); }}
+        >
+          <div className="content">
+            <strong>{more === 1 ? "1 more achievement" : `${more} more achievements`} unlocked!</strong>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -72,6 +72,12 @@ public class MarketController {
         return state();
     }
 
+    @PostMapping("/api/market/transports/{id}/recall")
+    public State recall(@PathVariable Long id) {
+        market.recall(me(), id);
+        return state();
+    }
+
     @PostMapping("/api/market/offers/{id}/accept")
     public State accept(@PathVariable Long id, @RequestBody(required = false) AcceptRequest request) {
         market.accept(gameFacade.playerHomeVillage(), id, request == null || request.times() == null ? 1 : request.times());

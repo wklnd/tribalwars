@@ -33,10 +33,14 @@ public class AchievementService {
 
     private final GameLock gameLock;
 
+    private final FriendshipRepository friendships;
+
     public AchievementService(LiveUpdates live, WorldPoints worldPoints, AchievementCounterRepository counters, AchievementUnlockRepository unlocks,
                               DailyStatRepository dailyStats, AccountRepository accounts, WorldRepository worlds,
-                              VillageRepository villages, BuildingRepository buildings, TribeMemberRepository tribeMembers, GameLock gameLock) {
+                              VillageRepository villages, BuildingRepository buildings, TribeMemberRepository tribeMembers, GameLock gameLock,
+                              FriendshipRepository friendships) {
         this.gameLock = gameLock;
+        this.friendships = friendships;
         this.live = live;
         this.worldPoints = worldPoints;
         this.counters = counters;
@@ -235,6 +239,7 @@ public class AchievementService {
                 .map(m -> Math.max(0, ChronoUnit.DAYS.between(m.getJoinedAt(), Instant.now())))
                 .orElse(0L);
         v.put("tribe_days", tribeDays);
+        v.put("friends", friendships.countFriends(account.getId()));
         return v;
     }
 
@@ -362,7 +367,7 @@ public class AchievementService {
     // ---- admin: set an achievement's level --------------------------------------------------------------------
 
     // Metrics the game recomputes on its own (refresh(), values()): a level set by hand would not stick.
-    static final Set<String> COMPUTED = Set.of("points", "rank_world", "rank_continent", "targets", "years", "tribe_days");
+    static final Set<String> COMPUTED = Set.of("points", "rank_world", "rank_continent", "targets", "years", "tribe_days", "friends");
 
     // Sets the counter behind the achievement so it shows exactly this level (0 takes it away). Achievements that
     // share the counter change with it.

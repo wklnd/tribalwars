@@ -150,6 +150,33 @@ public class MarketService {
         return transports.save(t);
     }
 
+    // Original world.json cancelTrades: a plain delivery can be called back within 5 minutes of leaving.
+    static final int CANCEL_SECONDS = 300;
+
+    private static boolean cancellable(Transport t) {
+        return !t.isReturning() && t.getBackWood() + t.getBackClay() + t.getBackIron() == 0
+                && t.getDepartedAt().plusSeconds(CANCEL_SECONDS).isAfter(Instant.now());
+    }
+
+    // The merchants turn around with their cargo and take as long back as they have been on the road.
+    @Transactional
+    public void recall(Account account, Long transportId) {
+        Transport t = transports.findById(transportId).orElseThrow(() -> new MarketException("Transport not found"));
+        Village origin = villages.findById(t.getOriginVillageId()).orElse(null);
+        if (origin == null || origin.getOwner() == null || !origin.getOwner().getId().equals(account.getId())) throw new MarketException("Transport not found");
+        if (!cancellable(t)) throw new MarketException("This transport can no longer be cancelled");
+        Instant now = Instant.now();
+        t.setBackWood(t.getOutWood());
+        t.setBackClay(t.getOutClay());
+        t.setBackIron(t.getOutIron());
+        t.setReturning(true);
+        t.setArrivesAt(now.plus(java.time.Duration.between(t.getDepartedAt(), now)));
+        t.setDepartedAt(now);
+        transports.save(t);
+        notifyMarket(origin);
+        notifyMarket(villages.findById(t.getTargetVillageId()).orElse(null));
+    }
+
     // Called by the game tick.
     @Transactional
     public void process(Instant now) {
@@ -328,7 +355,8 @@ public class MarketService {
                 shipments.add(new Shipment(t.getId(), outgoing, t.isReturning(), a.getId(), a.getName(), a.getX(), a.getY(),
                         b.getId(), b.getName(), b.getX(), b.getY(),
                         t.isReturning() ? t.getBackWood() : t.getOutWood(), t.isReturning() ? t.getBackClay() : t.getOutClay(),
-                        t.isReturning() ? t.getBackIron() : t.getOutIron(), t.getMerchants(), t.getDepartedAt(), t.getArrivesAt()));
+                        t.isReturning() ? t.getBackIron() : t.getOutIron(), t.getMerchants(), t.getDepartedAt(), t.getArrivesAt(),
+                        outgoing && cancellable(t) ? t.getDepartedAt().plusSeconds(CANCEL_SECONDS) : null));
             }
         }
         shipments.sort(Comparator.comparing(Shipment::arrivesAt));

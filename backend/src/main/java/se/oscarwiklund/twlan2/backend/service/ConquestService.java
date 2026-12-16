@@ -56,7 +56,7 @@ public class ConquestService {
     // Given to a village with no buildings, so every conquered village is at least as developed as a freshly founded one.
     private static final Map<BuildingType, Integer> STARTER_BASE = Map.of(
             BuildingType.HEADQUARTERS, 1, BuildingType.TIMBER_CAMP, 2, BuildingType.CLAY_PIT, 2, BuildingType.IRON_MINE, 2,
-            BuildingType.FARM, 1, BuildingType.WAREHOUSE, 1);
+            BuildingType.FARM, 1, BuildingType.WAREHOUSE, 1, BuildingType.RALLY_POINT, 1, BuildingType.HIDING_PLACE, 1);
 
     // Buildings and stored resources stay, but the previous owner's orders, garrison and troops still out from it
     // are gone. It counts against the conqueror's noblemen limit.
