@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Computer players now train a paladin and skilled ones aim their catapults.
 - Settings: edit your quick bar; it shows above the village header once it has entries.
 - Map: make noble claims on villages; your tribe sees them on the map and in the popup.
 - Overviews: the Villages per page setting now pages the list.

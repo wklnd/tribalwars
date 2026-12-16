@@ -177,6 +177,21 @@ public class NpcEconomy {
 
     // ---- recruiting ------------------------------------------------------------------------------------------------
 
+    // Now and then (the check walks all the NPC's villages): one paladin per NPC, from a village with a statue and spare resources.
+    private boolean maybePaladin(Village v, Snapshot s, Random rnd) {
+        UnitType p = UnitType.PALADIN;
+        if (s.level(BuildingType.STATUE) < 1 || rnd.nextDouble() > 0.05) return false;
+        if (s.train.stream().anyMatch(q -> q.getType() == p)) return false;
+        if (v.getWood() - s.reserve[0] < 2 * p.woodCost || v.getClay() - s.reserve[1] < 2 * p.clayCost || v.getIron() - s.reserve[2] < 2 * p.ironCost) return false;
+        if (trainService.paladinExists(v)) return false;
+        try {
+            trainService.enqueue(v, p, 1);
+            return true;
+        } catch (TrainService.TrainException e) {
+            return false;
+        }
+    }
+
     // Trains the unit that brings the army closest to the archetype's mix, in the recruit building with room in its queue,
     // until the army takes its share of the farm. `away` are the troops out on the road (they count as the army). atWar: the
     // NPC is at war with a player, so it aims for the more offensive NpcArmy.warMix.
@@ -184,6 +199,7 @@ public class NpcEconomy {
     public void recruit(Village v, NpcArchetype archetype, double skill, NpcDifficulty d, Snapshot s, Collection<Movement> away, boolean threatened,
                         boolean atWar, Random rnd) {
         if (!d.keepBusy() && rnd.nextDouble() > 0.6) return;
+        if (!threatened && maybePaladin(v, s, rnd)) return;
         EnumMap<UnitType, Integer> popByType = new EnumMap<>(UnitType.class);
         int scouts = 0;
         for (var e : s.homeUnits.entrySet()) {
