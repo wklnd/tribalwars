@@ -141,6 +141,13 @@ export const api = {
   moveBuild: (id, position) => request("/village/build/" + id + "/move", { method: "POST", body: JSON.stringify({ position }) }),
   train: (type, count) => request("/village/train", { method: "POST", body: JSON.stringify({ type, count }) }),
   decommission: (type, count) => request("/village/decommission", { method: "POST", body: JSON.stringify({ type, count }) }),
+  // mass recruitment: the same order in another own village than the one being played
+  trainIn: (villageId, type, count, decommission = false) =>
+    request(decommission ? "/village/decommission" : "/village/train", {
+      method: "POST",
+      headers: { ...requestHeaders(), "X-Village-Id": String(villageId) },
+      body: JSON.stringify({ type, count }),
+    }),
   player: (name) => request("/players/" + encodeURIComponent(name)),
   playerStats: (name, range) => request("/players/" + encodeURIComponent(name) + "/stats?range=" + range),
   editProfile: (body) => request("/profile", { method: "PUT", body: JSON.stringify(body) }),

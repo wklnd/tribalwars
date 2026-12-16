@@ -488,7 +488,7 @@ export default function App() {
   else if (screenName === "info_village" && mode) content = <InfoVillageScreen id={mode} village={village} villages={villages} go={go} />;
   else if (screenName === "info_command" && mode) content = <InfoCommandScreen id={mode} village={village} villages={villages} go={go} onCancel={handleCancelCommand} />;
   else if (screenName === "info_ally") content = <InfoAllyScreen id={mode} go={go} />;
-  else if (screenName === "train") content = <TrainScreen village={village} onTrain={handleTrain} onDecommission={handleDecommission} onCancelTrain={handleCancelTrain} onMoveTrain={handleMoveTrain} busy={busy} go={go} />;
+  else if (screenName === "train") content = <TrainScreen village={village} onRefresh={refreshVillage} onTrain={handleTrain} onDecommission={handleDecommission} onCancelTrain={handleCancelTrain} onMoveTrain={handleMoveTrain} busy={busy} go={go} />;
   else if (screenName === "market") content = <MarketScreen village={village} villages={villages} go={go} />;
   else if (screenName === "place")
     content = <PlaceScreen village={village} villages={villages} reports={reports} onAttack={handleAttack} onSupport={handleSupport} onWithdraw={handleWithdraw} onSendBack={handleSendBack} onCancelCommand={handleCancelCommand} onRenameCommand={handleRenameCommand} busy={busy} go={go} />;

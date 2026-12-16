@@ -30,6 +30,7 @@ import {
   useNowTick,
 } from "../lib/military";
 import { useUnitPopup } from "./military/UnitPopup";
+import { MassTrain } from "./military/MassTrain";
 import { hashOf } from "../lib/nav";
 
 const MODES = [
@@ -442,9 +443,9 @@ function TrainBody({ village, buildings, queueId, isTrain, onTrain, onDecommissi
 }
 
 /* ---- screen=train: recruitment overview (all buildings' units) ---- */
-export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, onMoveTrain, busy, go }) {
+export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, onMoveTrain, onRefresh, busy, go }) {
   const [parts, navigate] = useHashNav("train", go);
-  const mode = parts[0] === "decommission" ? "decommission" : "train";
+  const mode = MODES.some(([m]) => m === parts[0]) ? parts[0] : "train";
   const tab = (m) => (m === mode ? "selected" : undefined);
 
   return (
@@ -460,7 +461,7 @@ export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, o
           <tr>
             {MODES.map(([m, label]) => (
               <td key={m} className={tab(m)}>
-                <a href={hashOf(m === "decommission" ? "train:decommission" : "train")} onClick={(e) => navigate(e, m === "decommission" ? "train:decommission" : "train")}>
+                <a href={hashOf(m === "train" ? "train" : "train:" + m)} onClick={(e) => navigate(e, m === "train" ? "train" : "train:" + m)}>
                   {label}
                 </a>
               </td>
@@ -468,6 +469,9 @@ export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, o
           </tr>
         </tbody>
       </table>
+      {mode === "mass" || mode === "mass_decommission" ? (
+        <MassTrain key={mode} village={village} decommission={mode === "mass_decommission"} onDone={onRefresh} />
+      ) : (
       <TrainBody
         key={mode}
         village={village}
@@ -480,6 +484,7 @@ export function TrainScreen({ village, onTrain, onDecommission, onCancelTrain, o
         busy={busy}
         go={go}
       />
+      )}
     </>
   );
 }

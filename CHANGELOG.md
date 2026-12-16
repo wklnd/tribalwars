@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Mass recruitment and mass decommissioning: order units in all your villages from one page.
 - New worlds start with NPC players right away (world setting "NPCs at the start", default 20).
 - Reports: pages, and which reports you have read now follows you to other devices.
 - Settings pages that don't exist here now say so, and Support links to the GitHub issues.
