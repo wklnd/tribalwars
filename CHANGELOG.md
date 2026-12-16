@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Automatic daily backups (the last 7 are kept), a Docker health check, capped Docker logs, and the frontend lint runs in CI.
 - Removed two unused computer-player intel fields.
 - Changing a world's speed now also speeds up (or slows down) builds, recruiting and marches already under way.
 - Computer players now train a paladin and skilled ones aim their catapults.

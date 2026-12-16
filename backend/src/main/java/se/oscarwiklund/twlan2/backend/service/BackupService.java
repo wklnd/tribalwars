@@ -3,6 +3,7 @@ package se.oscarwiklund.twlan2.backend.service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import se.oscarwiklund.twlan2.backend.web.dto.AdminDto.Backup;
@@ -30,17 +31,35 @@ import java.util.zip.ZipInputStream;
 public class BackupService {
 
     private static final Logger LOG = LoggerFactory.getLogger(BackupService.class);
-    private static final Pattern NAME = Pattern.compile("twlan-\\d{8}-\\d{6}(-before-restore)?\\.zip");
+    private static final Pattern NAME = Pattern.compile("twlan-\\d{8}-\\d{6}(-before-restore|-auto)?\\.zip");
     private static final String PENDING = "restore-pending";
 
     private final JdbcTemplate jdbc;
     private final Path dir;
     private final Path dbFile;
+    private final int autoKeep;
+    private final boolean autoOn;
 
     public BackupService(JdbcTemplate jdbc, Environment env) {
         this.jdbc = jdbc;
         this.dir = dir(env);
         this.dbFile = dbFile(env);
+        this.autoKeep = env.getProperty("game.auto-backup-keep", Integer.class, 7);
+        this.autoOn = env.getProperty("game.auto-backup-hours", Double.class, 24.0) > 0;
+    }
+
+    // Every game.auto-backup-hours (0 = off); only the newest game.auto-backup-keep automatic ones stay.
+    @Scheduled(fixedDelayString = "#{T(java.lang.Math).max(60000, T(java.lang.Math).round(${game.auto-backup-hours:24} * 3600000))}", initialDelay = 3_600_000)
+    public void autoBackup() {
+        if (!autoOn || dbFile == null) return;
+        try {
+            Backup b = create("-auto");
+            LOG.info("Automatic backup {} ({} bytes)", b.name(), b.sizeBytes());
+            List<Backup> autos = list().stream().filter(x -> x.name().endsWith("-auto.zip")).toList();
+            for (Backup old : autos.subList(Math.min(autos.size(), Math.max(1, autoKeep)), autos.size())) Files.deleteIfExists(dir.resolve(old.name()));
+        } catch (Exception e) {
+            LOG.error("Automatic backup failed", e);
+        }
     }
 
     static Path dir(Environment env) {

@@ -6,6 +6,9 @@ services:
       # The H2 file DB - never delete or recreate this volume to "fix" something (CLAUDE.md hard rule 1).
       - twlan_data:/data
     restart: unless-stopped
+    logging: &logs
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
   frontend:
     build:
@@ -15,6 +18,7 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+    logging: *logs
 
 volumes:
   twlan_data:
