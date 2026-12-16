@@ -3,6 +3,7 @@ package se.oscarwiklund.twlan2.backend.web;
 import se.oscarwiklund.twlan2.backend.service.AdminService;
 import se.oscarwiklund.twlan2.backend.service.AuthService;
 import se.oscarwiklund.twlan2.backend.service.BackupService;
+import se.oscarwiklund.twlan2.backend.service.MovementService;
 import se.oscarwiklund.twlan2.backend.service.TribeService;
 import se.oscarwiklund.twlan2.backend.web.dto.AdminDto.*;
 import org.springframework.http.HttpStatus;
@@ -18,8 +19,13 @@ public class AdminController {
     private final AdminService admin;
     private final BackupService backups;
     private final AuthService auth;
+    private final se.oscarwiklund.twlan2.backend.service.AdminLogService adminLog;
+    private final MovementService movementService;
 
-    public AdminController(AdminService admin, BackupService backups, AuthService auth) {
+    public AdminController(AdminService admin, BackupService backups, AuthService auth,
+                           se.oscarwiklund.twlan2.backend.service.AdminLogService adminLog, MovementService movementService) {
+        this.adminLog = adminLog;
+        this.movementService = movementService;
         this.auth = auth;
         this.admin = admin;
         this.backups = backups;
@@ -148,6 +154,26 @@ public class AdminController {
     // accounts
     @GetMapping("/accounts")
     public List<AccountRow> accounts() { return admin.accounts(); }
+
+    public record BanFlag(boolean banned) {}
+
+    @PostMapping("/accounts/{id}/ban")
+    public AccountRow setBanned(@PathVariable Long id, @RequestBody BanFlag flag) {
+        return admin.setBanned(id, flag.banned(), AccountContext.get());
+    }
+
+    @GetMapping("/log")
+    public java.util.List<se.oscarwiklund.twlan2.backend.domain.AdminLogEntry> log() { return adminLog.latest(); }
+
+    @GetMapping("/worlds/{id}/movements")
+    public java.util.List<MovementService.AdminMovement> movements(@PathVariable Long id) { return movementService.adminList(id); }
+
+    // Attacks and support turn round where they are; troops on their way home arrive now.
+    @PostMapping("/movements/{id}/recall")
+    public java.util.Map<String, Boolean> recall(@PathVariable Long id) {
+        movementService.adminRecall(id);
+        return java.util.Map.of("recalled", true);
+    }
 
     @PostMapping("/accounts/{id}/admin")
     public AccountRow setAdmin(@PathVariable Long id, @RequestBody AdminFlag flag) {

@@ -563,7 +563,7 @@ public class AdminService {
             List<WorldMembership> ms = perWorld.entrySet().stream()
                     .map(e -> new WorldMembership(e.getKey(), worlds.findById(e.getKey()).map(World::getName).orElse("?"), e.getValue().intValue()))
                     .toList();
-            return new AccountRow(a.getId(), a.getUsername(), a.isAdmin(), a.isNpc(), a.getCreatedAt(), ms);
+            return new AccountRow(a.getId(), a.getUsername(), a.isAdmin(), a.isNpc(), a.getCreatedAt(), ms, a.isBanned());
         }).toList();
     }
 
@@ -574,6 +574,18 @@ public class AdminService {
         if (!admin && a.getId().equals(actor.getId())) throw new IllegalArgumentException("You cannot remove your own admin rights");
         a.setAdmin(admin);
         accounts.save(a);
+        return accounts().stream().filter(r -> r.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    @Transactional
+    public AccountRow setBanned(Long id, boolean banned, Account actor) {
+        Account a = account(id);
+        if (a.getId().equals(actor.getId())) throw new IllegalArgumentException("You cannot ban yourself");
+        if (a.isNpc()) throw new IllegalArgumentException("NPC players cannot be banned");
+        if (banned && a.isAdmin()) throw new IllegalArgumentException("Take the admin rights away first");
+        a.setBanned(banned);
+        accounts.save(a);
+        if (banned) sessions.deleteByAccountId(a.getId());
         return accounts().stream().filter(r -> r.id().equals(id)).findFirst().orElseThrow();
     }
 

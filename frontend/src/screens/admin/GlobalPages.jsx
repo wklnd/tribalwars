@@ -30,6 +30,39 @@ function KV({ rows }) {
   );
 }
 
+// ---- Admin log --------------------------------------------------------------------------------------------------
+export function AdminLog() {
+  const { data, error, reload } = useLoad(() => A.adminLog(), []);
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!data) return <Loading />;
+  return (
+    <>
+      <PageHead title="Admin log" sub="Every change made in the admin panel, newest first (last 300)." actions={<Btn icon="refresh" onClick={reload}>Refresh</Btn>} />
+      <Card flush>
+        {data.length ? (
+          <table className="tbl">
+            <thead>
+              <tr><th>Time</th><th>Admin</th><th>Action</th><th className="num">Result</th></tr>
+            </thead>
+            <tbody>
+              {data.map((e) => (
+                <tr key={e.id}>
+                  <td style={{ whiteSpace: "nowrap" }}>{fmtDate(e.at)}</td>
+                  <td>{e.adminName}</td>
+                  <td className="mono">{e.method} {e.path.replace(/^\/api\/admin/, "")}</td>
+                  <td className="num"><Chip tone={e.status < 400 ? "ok" : "bad"}>{e.status}</Chip></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <Empty title="Nothing yet">Changes made in the admin panel show up here.</Empty>
+        )}
+      </Card>
+    </>
+  );
+}
+
 // ---- Health -------------------------------------------------------------------------------------------------------
 function TickStat({ label, t }) {
   if (!t?.samples) return <Stat label={label} value="-" sub="no ticks yet" />;
@@ -332,6 +365,7 @@ export function Accounts({ account }) {
                   {account && account.id === a.id ? <Chip tone="info">you</Chip> : null}
                   {a.admin ? <Chip tone="admin">admin</Chip> : null}
                   {a.npc ? <Chip tone="npc">NPC</Chip> : null}
+                  {a.banned ? <Chip tone="bad">banned</Chip> : null}
                 </td>
                 <td>
                   {(a.worlds ?? []).length ? (
@@ -353,6 +387,11 @@ export function Accounts({ account }) {
                   )}
                   {a.npc ? null : (
                     <Btn size="sm" icon="key" onClick={() => { setPassword(""); setDlg({ kind: "password", acc: a }); }}>Password</Btn>
+                  )}
+                  {a.npc || (account && account.id === a.id) ? null : (
+                    <Btn size="sm" icon="lock" onClick={() => run(() => A.setBanned(a.id, !a.banned), a.banned ? `${a.username} may log in again.` : `${a.username} is banned and logged out.`)}>
+                      {a.banned ? "Unban" : "Ban"}
+                    </Btn>
                   )}
                   <Btn size="sm" variant="danger-ghost" icon="trash" onClick={() => setDlg({ kind: "delete", acc: a })} aria-label={"Delete " + a.username} />
                 </td>

@@ -213,3 +213,56 @@ export function WorldMail({ world }) {
     </>
   );
 }
+
+// ---- Troop movements of a world -------------------------------------------------------------------------------
+export function WorldMovements({ world }) {
+  const { data, error, reload } = useLoad(() => A.movements(world.id), [world.id]);
+  const toast = useToast();
+  const [q, setQ] = useState("");
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!data) return <Loading />;
+  const needle = q.trim().toLowerCase();
+  const rows = needle
+    ? data.filter((m) => [m.origin, m.originOwner, m.target, m.targetOwner, m.type].some((x) => String(x ?? "").toLowerCase().includes(needle)))
+    : data;
+  const recall = async (m) => {
+    try {
+      await A.recallMovement(m.id);
+      toast(m.type === "RETURN" ? "The troops are home." : "The troops turned round.");
+      reload();
+    } catch (err) {
+      toast(err.message, "bad");
+    }
+  };
+  return (
+    <>
+      <PageHead title="Troop movements" sub={`Commands on the road in ${world.name}, the soonest first (at most 1000).`}
+        actions={<Btn icon="refresh" onClick={reload}>Refresh</Btn>} />
+      <Card flush actions={<input className="inp" placeholder="Filter by village, player or type" value={q} onChange={(e) => setQ(e.target.value)} />}>
+        {rows.length ? (
+          <table className="tbl">
+            <thead>
+              <tr><th>Type</th><th>From</th><th>To</th><th>Troops</th><th>Arrives</th><th /></tr>
+            </thead>
+            <tbody>
+              {rows.map((m) => (
+                <tr key={m.id}>
+                  <td><Chip tone={m.type === "ATTACK" ? "bad" : m.type === "SUPPORT" ? "info" : "neutral"}>{m.type.toLowerCase()}</Chip></td>
+                  <td>{m.origin}<div className="dim">{m.originOwner ?? "barbarian"}</div></td>
+                  <td>{m.target}<div className="dim">{m.targetOwner ?? "barbarian"}</div></td>
+                  <td className="dim">{Object.entries(m.units).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(", ")}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>{fmtDate(m.arrivesAt)}</td>
+                  <td className="acts">
+                    <Btn size="sm" onClick={() => recall(m)}>{m.type === "RETURN" ? "Arrive now" : "Turn back"}</Btn>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <Empty title="No troops on the road">{needle ? "Nothing matches the filter." : "Nobody is moving troops in this world right now."}</Empty>
+        )}
+      </Card>
+    </>
+  );
+}

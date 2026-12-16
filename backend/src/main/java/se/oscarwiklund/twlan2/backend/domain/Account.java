@@ -27,6 +27,8 @@ public class Account {
     private Instant lastLoginAt;
     // Vacation mode: set while on (can't be attacked, can't attack, never swept as abandoned).
     private Instant vacationSince;
+    // Banned by an admin: can't log in, its sessions are gone.
+    private Boolean banned;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -55,4 +57,6 @@ public class Account {
     public Instant getVacationSince() { return vacationSince; }
     public void setVacationSince(Instant vacationSince) { this.vacationSince = vacationSince; }
     public boolean isOnVacation() { return vacationSince != null; }
+    public boolean isBanned() { return Boolean.TRUE.equals(banned); }
+    public void setBanned(boolean banned) { this.banned = banned; }
 }

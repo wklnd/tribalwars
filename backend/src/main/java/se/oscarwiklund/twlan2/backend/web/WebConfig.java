@@ -17,8 +17,10 @@ public class WebConfig implements WebMvcConfigurer {
 
     private final AuthService authService;
     private final VictoryService victoryService;
+    private final se.oscarwiklund.twlan2.backend.service.AdminLogService adminLog;
 
-    public WebConfig(AuthService authService, VictoryService victoryService) {
+    public WebConfig(AuthService authService, VictoryService victoryService, se.oscarwiklund.twlan2.backend.service.AdminLogService adminLog) {
+        this.adminLog = adminLog;
         this.authService = authService;
         this.victoryService = victoryService;
     }
@@ -85,6 +87,10 @@ public class WebConfig implements WebMvcConfigurer {
 
             @Override
             public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+                var who = AccountContext.get();
+                if (who != null && who.isAdmin() && !"GET".equals(request.getMethod()) && request.getRequestURI().startsWith("/api/admin")) {
+                    adminLog.record(who.getUsername(), request.getMethod(), request.getRequestURI(), response.getStatus());
+                }
                 WorldContext.clear();
                 VillageContext.clear();
                 AccountContext.clear();

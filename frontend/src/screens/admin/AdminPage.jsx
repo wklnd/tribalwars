@@ -2,13 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { api } from "../../api";
 import { enterAdminPage } from "./chrome.js";
 import { Icon, Loading, Notice, ToastHost } from "./kit.jsx";
-import { Accounts, CreateWorld, Dashboard, Health } from "./GlobalPages.jsx";
+import { Accounts, AdminLog, CreateWorld, Dashboard, Health } from "./GlobalPages.jsx";
 import { CreateNpcs, DeletePlayer, WorldPlayers, WorldSettings, WorldVillages } from "./WorldPages.jsx";
 import { WorldTribes } from "./TribePages.jsx";
 import { NpcAi } from "./NpcPages.jsx";
 import { VillageEdit } from "./VillagePages.jsx";
 import { VillageCreate } from "./VillageCreate.jsx";
-import { PlayerData, WorldMail } from "./PlayerPages.jsx";
+import { PlayerData, WorldMail, WorldMovements } from "./PlayerPages.jsx";
 
 /* Admin panel of the game (dark sidebar + light content). Sub-pages live in the hash below "#admin":
    #admin  #admin/players  #admin/create_world  #admin/w/<id>  #admin/w/<id>/players
@@ -33,6 +33,7 @@ export function parsePath(path) {
   if (!p.length) return { page: "dashboard", nav: "" };
   if (p[0] === "players") return { page: "accounts", nav: "players" };
   if (p[0] === "health") return { page: "health", nav: "health" };
+  if (p[0] === "log") return { page: "admin_log", nav: "log" };
   if (p[0] === "create_world") return { page: "create_world", nav: "create_world" };
   if (p[0] === "w" && p[1]) {
     const id = p[1], base = "w/" + id;
@@ -44,6 +45,7 @@ export function parsePath(path) {
       return { page: "w_players", worldId: id, nav: base + "/players" };
     }
     if (p[2] === "mail") return { page: "w_mail", worldId: id, nav: base + "/mail" };
+    if (p[2] === "movements") return { page: "w_movements", worldId: id, nav: base + "/movements" };
     if (p[2] === "npc-ai") return { page: "npc_ai", worldId: id, nav: base + "/npc-ai" };
     if (p[2] === "tribes") return { page: "w_tribes", worldId: id, nav: base + "/tribes" };
     if (p[2] === "villages") {
@@ -76,6 +78,7 @@ function WorldNav({ world, route, go }) {
     ["NPC AI", b + "/npc-ai"],
     ["Tribes", b + "/tribes"],
     ["Mail all players", b + "/mail"],
+    ["Troop movements", b + "/movements"],
     ["Villages", b + "/villages"],
     ["Create villages", b + "/villages/create"],
   ];
@@ -104,6 +107,7 @@ function crumbs(route, world) {
   switch (route.page) {
     case "accounts": return ["Accounts"];
     case "health": return ["Health"];
+    case "admin_log": return ["Admin log"];
     case "create_world": return ["Worlds", "New world"];
     case "dashboard": return home;
     default: {
@@ -114,6 +118,7 @@ function crumbs(route, world) {
         delete_player: ["Players", "Remove"],
         player_data: ["Players", "Data"],
         w_mail: ["Mail all players"],
+        w_movements: ["Troop movements"],
         npcs: ["NPC players"],
         npc_ai: ["NPC AI"],
         w_tribes: ["Tribes"],
@@ -206,6 +211,9 @@ export function AdminPage({ account, onExit }) {
       case "health":
         content = <Health />;
         break;
+      case "admin_log":
+        content = <AdminLog />;
+        break;
       case "create_world":
         content = <CreateWorld catalog={catalog} reloadWorlds={reloadWorlds} go={go} />;
         break;
@@ -220,6 +228,7 @@ export function AdminPage({ account, onExit }) {
         else if (route.page === "delete_player") content = <DeletePlayer key={key} world={world} accountId={route.accountId} go={go} />;
         else if (route.page === "player_data") content = <PlayerData key={key} world={world} accountId={route.accountId} go={go} />;
         else if (route.page === "w_mail") content = <WorldMail key={key} world={world} />;
+        else if (route.page === "w_movements") content = <WorldMovements key={key} world={world} />;
         else if (route.page === "npcs") content = <CreateNpcs key={key} world={world} go={go} />;
         else if (route.page === "npc_ai") content = <NpcAi key={key} world={world} go={go} />;
         else if (route.page === "w_tribes") content = <WorldTribes key={key} world={world} go={go} />;
@@ -246,6 +255,7 @@ export function AdminPage({ account, onExit }) {
           <NavItem to="" active={route.nav === ""} go={go} icon="dashboard">Dashboard</NavItem>
           <NavItem to="players" active={route.nav === "players"} go={go} icon="users">Accounts</NavItem>
           <NavItem to="health" active={route.nav === "health"} go={go} icon="bolt">Health</NavItem>
+          <NavItem to="log" active={route.nav === "log"} go={go} icon="edit">Admin log</NavItem>
           <div className="nav-t">Worlds</div>
           {(worlds ?? []).map((w) => (
             <WorldNav key={w.id} world={w} route={route} go={go} />

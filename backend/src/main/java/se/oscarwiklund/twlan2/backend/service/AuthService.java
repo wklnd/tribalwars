@@ -147,6 +147,7 @@ public class AuthService {
             throw new AuthException("Wrong user name or password.");
         }
         throttle.succeeded(username);
+        if (found.get().isBanned()) throw new AuthException("This account is banned.");
         return new Login(found.get(), newSession(found.get()));
     }
 
@@ -191,7 +192,7 @@ public class AuthService {
                 LOG.debug("session not refreshed this time: {}", e.getClass().getSimpleName());
             }
         });
-        Optional<Account> account = session.flatMap(s -> accounts.findById(s.getAccountId()));
+        Optional<Account> account = session.flatMap(s -> accounts.findById(s.getAccountId())).filter(a -> !a.isBanned());
         account.ifPresent(a -> {
             if (a.getLastLoginAt() == null || a.getLastLoginAt().isBefore(now.minusSeconds(SEEN_EVERY_SECONDS))) {
                 try {

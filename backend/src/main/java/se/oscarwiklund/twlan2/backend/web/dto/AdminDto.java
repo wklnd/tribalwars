@@ -56,7 +56,7 @@ public final class AdminDto {
     public record FinishResult(int finishedBuilds, int finishedTrainings) {}
 
     public record WorldMembership(Long worldId, String worldName, int villages) {}
-    public record AccountRow(Long id, String username, boolean admin, boolean npc, Instant createdAt, List<WorldMembership> worlds) {}
+    public record AccountRow(Long id, String username, boolean admin, boolean npc, Instant createdAt, List<WorldMembership> worlds, boolean banned) {}
     public record AdminFlag(boolean admin) {}
     public record PasswordRequest(String password) {}
 }

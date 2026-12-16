@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -284,6 +285,11 @@ public class MovementService {
                     + (window % 60 == 0 ? window / 60 + (window == 60 ? " minute" : " minutes") : window + " seconds"));
         }
 
+        return turnBack(m, now, walked);
+    }
+
+    private Movement turnBack(Movement m, Instant now, long walked) {
+        Village origin = m.getOriginVillage();
         Movement back = new Movement();
         back.setOriginVillage(m.getTargetVillage());
         back.setTargetVillage(origin);
@@ -296,5 +302,40 @@ public class MovementService {
         live.village(origin);
         live.village(m.getTargetVillage()); // the incoming attack disappears there
         return movementRepository.save(back);
+    }
+
+    public record AdminMovement(Long id, String type, Long originId, String origin, String originOwner, Long targetId,
+                                String target, String targetOwner, Map<String, Integer> units, Instant departedAt, Instant arrivesAt) {}
+
+    // Admin panel: every command on the road in a world, the soonest first (at most 1000).
+    @Transactional(readOnly = true)
+    public List<AdminMovement> adminList(Long worldId) {
+        return movementRepository.findAll(org.springframework.data.domain.Sort.by("arrivesAt")).stream()
+                .filter(m -> m.getOriginVillage() != null && m.getOriginVillage().getWorld() != null && worldId.equals(m.getOriginVillage().getWorld().getId()))
+                .limit(1000)
+                .map(m -> new AdminMovement(m.getId(), m.getType().name(),
+                        m.getOriginVillage().getId(), label(m.getOriginVillage()), ownerName(m.getOriginVillage()),
+                        m.getTargetVillage() == null ? null : m.getTargetVillage().getId(), m.getTargetVillage() == null ? "?" : label(m.getTargetVillage()),
+                        m.getTargetVillage() == null ? null : ownerName(m.getTargetVillage()),
+                        m.getUnits().entrySet().stream().filter(e -> e.getValue() != null && e.getValue() > 0)
+                                .collect(java.util.stream.Collectors.toMap(e -> e.getKey().name(), Map.Entry::getValue)),
+                        m.getDepartedAt(), m.getArrivesAt()))
+                .toList();
+    }
+
+    private static String label(Village v) { return v.getName() + " (" + v.getX() + "|" + v.getY() + ")"; }
+    private static String ownerName(Village v) { return v.getOwner() == null ? null : v.getOwner().getUsername(); }
+
+    @Transactional
+    public void adminRecall(Long movementId) {
+        Movement m = movementRepository.findById(movementId).orElseThrow(() -> new MovementException("This command no longer exists"));
+        Instant now = Instant.now();
+        if (m.getType() == MovementType.ATTACK || m.getType() == MovementType.SUPPORT) {
+            long walked = m.getDepartedAt() == null ? 1 : java.time.Duration.between(m.getDepartedAt(), now).toSeconds();
+            turnBack(m, now, walked);
+        } else {
+            m.setArrivesAt(now); // the next tick brings them home
+            movementRepository.save(m);
+        }
     }
 }
