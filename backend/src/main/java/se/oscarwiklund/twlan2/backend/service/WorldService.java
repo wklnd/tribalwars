@@ -20,14 +20,14 @@ import java.util.Random;
 import java.util.Set;
 
 // Keeps several worlds running side by side, like the original's world list (normal worlds and
-// speed worlds). Seeds the default set on first start, adopts pre-world saves into "Welt 1",
+// speed worlds). Seeds the default set on first start, adopts pre-world saves into "World 1",
 // and gives every world its player village + a barbarian village.
 @Component
 public class WorldService implements CommandLineRunner {
 
     // {name, speed}; created when the database has no worlds yet (the first one adopts an existing save).
     private static final Object[][] DEFAULT_WORLDS = {
-            {"Welt 1", 1.0},
+            {"World 1", 1.0},
             {"Speed 1", 50.0},
     };
 

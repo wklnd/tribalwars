@@ -392,7 +392,7 @@ export default function App() {
   }, [village, screen, seenReport, newestReport, seenKey, seenLoaded, worldId]);
 
   useEffect(() => {
-    if (village) document.title = `${village.name} (${village.x}|${village.y}) - Tribal Wars Lan - ${village.worldName ?? "Welt 1"}`;
+    if (village) document.title = `${village.name} (${village.x}|${village.y}) - Tribal Wars Lan - ${village.worldName ?? "World 1"}`;
   }, [village]);
 
   // UI.InfoMessage / UI.ErrorMessage of the original: a box that hides itself after ~2s
