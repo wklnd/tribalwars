@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Docker: backups are now kept on the data volume, so they survive an update.
 - Admin panel: download backups, and restore one (applied at the next server start, after saving the current state).
 - Added an inventory and a daily login bonus. Chests drop resource packages and village boosts.
 - Vacation mode in the settings: while it is on nobody can attack you, and your villages are never taken as abandoned.

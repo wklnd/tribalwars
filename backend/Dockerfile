@@ -11,7 +11,8 @@ COPY --from=build /app/build/libs/*.jar app.jar
 
 # The H2 file DB lives on a mounted volume (see docker-compose.yml) so it survives redeploys - never bake
 # backend/data into the image (see .dockerignore), and a redeploy must reuse the same volume, not start fresh.
-ENV SPRING_DATASOURCE_URL="jdbc:h2:file:/data/twlan2;AUTO_SERVER=TRUE"
+ENV SPRING_DATASOURCE_URL="jdbc:h2:file:/data/twlan2;AUTO_SERVER=TRUE" \
+    GAME_BACKUPDIR=/data/backups
 # No server.address override here (unlike the local `twlan` script's --server.address=127.0.0.1): inside the
 # container this must bind every interface so the frontend/nginx container can reach it over the Docker
 # network. It is still never published to the host - only the frontend service is (see docker-compose.yml).

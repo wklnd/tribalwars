@@ -20,6 +20,7 @@ WORKDIR /app
 COPY --from=backend /app/build/libs/*.jar app.jar
 # The save lives on the /data volume. The H2 console has no password: never on in a published image.
 ENV SPRING_DATASOURCE_URL="jdbc:h2:file:/data/twlan2" \
+    GAME_BACKUPDIR=/data/backups \
     SPRING_H2_CONSOLE_ENABLED=false
 VOLUME /data
 EXPOSE 8080
