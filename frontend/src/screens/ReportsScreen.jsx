@@ -61,6 +61,13 @@ const attackerName = (r) => r.attackerPlayer ?? PLAYER_NAME;
 
 // tabs that filter the list (the others show every report)
 const FILTERING_MODES = ["attack", "defense", "support", "trade", "other"];
+// Reports name both players since they were added; only older ones (no attacker name either) fall back to the
+// village's current owner. Otherwise a missing defender means barbarians, even if the village changed hands since.
+function defenderOf(r, to) {
+  if (r.defenderPlayer) return r.defenderPlayer;
+  return r.attackerPlayer == null && to?.ownerType === "PLAYER" ? to.ownerName : null;
+}
+
 function inMode(r, mode) {
   switch (mode) {
     case "attack": return isBattle(r) && !r.defenderView;
@@ -636,12 +643,12 @@ function ReportView({ report: r, reports, mode, villages, go, popup, onDelete, o
     go(e, "place:" + enemy.id);
   };
   const [exporting, setExporting] = useState(false);
-  const winner = won ? attackerName(r) : r.defenderPlayer ?? to?.ownerName ?? "Defender";
+  const winner = won ? attackerName(r) : defenderOf(r, to) ?? "Defender";
   const exportCode = exporting
     ? reportBBCode(r, {
         subject, time: fmtOnTime(r.occurredAt), winner, luck, showDefenderTroops, ids: toIdMap,
         attacker: r.attackerPlayer ?? (from.live?.ownerType === "PLAYER" ? from.live.ownerName : null),
-        defender: r.defenderPlayer ?? (to?.ownerType === "PLAYER" ? to.ownerName : null),
+        defender: defenderOf(r, to),
         fromLabel: fromName, toLabel: toName, beforeA, lossesA, beforeD, lossesD,
         loot: won && !scoutsOnly(r) ? { ...haul, max } : null,
       })
@@ -802,7 +809,7 @@ function ReportView({ report: r, reports, mode, villages, go, popup, onDelete, o
                         <tbody>
                           <tr>
                             <th style={{ width: "20%" }}>Defender:</th>
-                            <th>{r.defenderPlayer ?? (to?.ownerType === "PLAYER" ? to.ownerName : null) ? <a href={hashOf("info_player:p_" + (r.defenderPlayer ?? to.ownerName))} onClick={(e) => navigateTo(e, "info_player:p_" + (r.defenderPlayer ?? to.ownerName), go)}>{r.defenderPlayer ?? to.ownerName}</a> : "---"}</th>
+                            <th>{defenderOf(r, to) ? <a href={hashOf("info_player:p_" + defenderOf(r, to))} onClick={(e) => navigateTo(e, "info_player:p_" + defenderOf(r, to), go)}>{defenderOf(r, to)}</a> : "---"}</th>
                           </tr>
                           <tr>
                             <td>target:</td>
