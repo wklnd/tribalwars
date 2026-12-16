@@ -438,7 +438,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
   // the context-menu buttons that lead to a screen (the others act on the map)
   const ctxTarget = (id, v) => ({
     mp_att: `place:${v.id}`,
-    mp_res: "market",
+    mp_res: `market:${v.id}`,
     mp_info: `info_village:${v.id}`,
     mp_profile: v.ownerName ? "info_player:p_" + v.ownerName : "info_player",
     mp_msg: v.ownerName ? "mail:new_" + v.ownerName : "mail",
@@ -460,7 +460,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
       case "mp_att":
         return nav(e, `place:${v.id}`);
       case "mp_res":
-        return nav(e, "market");
+        return nav(e, `market:${v.id}`);
       case "mp_info":
         return nav(e, `info_village:${v.id}`);
       case "mp_profile":
