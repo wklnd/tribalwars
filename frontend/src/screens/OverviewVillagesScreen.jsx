@@ -99,20 +99,43 @@ function VillageNameCell({ id, label, name, onRename, go, groupsMode }) {
   );
 }
 
+// Click a column header to sort by it, again to reverse it.
+function useSorted(rows, keys, initial = null) {
+  const [sort, setSort] = useState(initial);
+  const by = (key) => (e) => {
+    e.preventDefault();
+    if (keys[key]) setSort((cur) => ({ key, desc: cur?.key === key ? !cur.desc : false }));
+  };
+  const fn = sort && keys[sort.key];
+  const sorted = fn
+    ? [...rows].sort((a, b) => {
+        const x = fn(a), y = fn(b);
+        const c = typeof x === "string" ? x.localeCompare(y) : x - y;
+        return sort.desc ? -c : c;
+      })
+    : rows;
+  return [sorted, by, sort];
+}
+
 export function CombinedTable({ village, go, name, onRename, onSelectVillage, rows: given }) {
-  const sort = () => noop;
   // every village of the player (the backend lists them all; the current one first shows live data)
-  const rows = given ?? (village.myVillages?.length
+  const all = given ?? (village.myVillages?.length
     ? village.myVillages
     : [{ id: village.id, name, x: village.x, y: village.y, populationUsed: village.populationUsed, populationCapacity: village.populationCapacity, farmLevel: levelOf(village, "FARM"), units: village.units }]);
+  const unitsOf = (v) => (v.id === village.id ? village.units ?? {} : v.units ?? {});
+  const [rows, sort] = useSorted(all, {
+    name: (v) => (v.id === village.id ? name : v.name) ?? "",
+    pop_available: (v) => v.populationCapacity - v.populationUsed,
+    ...Object.fromEntries(COMBINED_UNITS.map(([id, type]) => [id, (v) => (type ? unitsOf(v)[type] ?? 0 : 0)])),
+  });
   return (
     <table id="combined_table" className="vis overview_table" width="100%" style={{ whiteSpace: "nowrap" }}>
       <tbody>
         <tr>
           <th><span className="note-icon" /></th>
           <th style={{ textAlign: "left" }}>
-            <a href="#" onClick={sort("name")} />
-            {`(${rows.length})`}
+            <a href="#" onClick={sort("name")}>Village</a>
+            {` (${rows.length})`}
           </th>
           <th><img src="/graphic/overview/main.png" title="" alt="" /></th>
           <th><img src="/graphic/overview/barracks.png" title="" alt="" /></th>
@@ -126,7 +149,7 @@ export function CombinedTable({ village, go, name, onRename, onSelectVillage, ro
           </th>
           {COMBINED_UNITS.map(([id, , uname]) => (
             <th key={id} style={{ textAlign: "center" }}>
-              <a href="#" onClick={sort("spear")}>
+              <a href="#" onClick={sort(id)}>
                 <img src={`/graphic/unit/unit_${id}.png`} alt={uname} title={uname} />
               </a>
             </th>
@@ -147,7 +170,7 @@ export function CombinedTable({ village, go, name, onRename, onSelectVillage, ro
             if (!isCurrent) onSelectVillage?.(v.id);
             go(null, screen);
           };
-          const units = isCurrent ? village.units ?? {} : v.units ?? {};
+          const units = unitsOf(v);
           return (
             <tr key={v.id} className={"nowrap " + (i % 2 ? "row_b" : "row_a")}>
               <td />
@@ -196,7 +219,7 @@ export function CombinedTable({ village, go, name, onRename, onSelectVillage, ro
    VillageGroups.showGroups() (JS), so the post-JS DOM is rendered here. Its server side (screen=groups) was never
    implemented, the behaviour follows the JS: group "all" (0) always first, at most 5 groups until "Show N more groups",
    rename/delete icons, checkbox form per village. */
-function GroupsView({ village, go, name, onRename, groups, villages }) {
+function GroupsView({ village, go, name, onRename, groups, villages: all }) {
   const vid = village.id;
   const base = `game.php?village=${vid}`;
   const [showAll, setShowAll] = useState(false);
@@ -219,6 +242,13 @@ function GroupsView({ village, go, name, onRename, groups, villages }) {
     }
   };
   const groupsOf = (id) => groups.groups.filter((g) => g.villageIds.includes(id));
+  const [villages, sortBy, sortState] = useSorted(all, {
+    village: (v) => (v.id === vid ? name : v.name) ?? "",
+    amount: (v) => groupsOf(v.id).length,
+    points: (v) => v.points ?? 0,
+    farm: (v) => (v.id === vid ? village.populationUsed : v.populationUsed) ?? 0,
+  });
+  const sorting = sortState ?? { key: "village", desc: false };
   const toggleEdit = (e, id) => {
     e.preventDefault();
     if (editing === id) return setEditing(null);
@@ -321,12 +351,12 @@ function GroupsView({ village, go, name, onRename, groups, villages }) {
           <tbody>
             <tr>
               <th width="280">
-                <a href="#" onClick={noop}>Village</a>
+                <a href="#" onClick={sortBy("village")}>Village</a>
                 ({villages.length})
               </th>
-              <th><a href="#" onClick={noop}>Amount</a></th>
-              <th><a href="#" onClick={noop}>Points</a></th>
-              <th><a href="#" onClick={noop}>Farm</a></th>
+              <th><a href="#" onClick={sortBy("amount")}>Amount</a></th>
+              <th><a href="#" onClick={sortBy("points")}>Points</a></th>
+              <th><a href="#" onClick={sortBy("farm")}>Farm</a></th>
               <th>Groups</th>
               <th width="100">edit</th>
             </tr>
@@ -407,7 +437,7 @@ function GroupsView({ village, go, name, onRename, groups, villages }) {
           </tbody>
         </table>
       </form>
-      <p>Sorting: village ascending</p>
+      <p>Sorting: {sorting.key} {sorting.desc ? "descending" : "ascending"}</p>
       <p><small>Click on "Village", "Amount" or "Points" to change the sorting.</small></p>
     </>
   );

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Village overviews can be sorted by clicking the column headers.
 - Map: "Send resources" opens the market with that village already filled in.
 - Fast worlds can recruit more than one unit per second.
 - Beginner protection now starts when you join a world, not when your account was made. Ended worlds no longer take new players.
