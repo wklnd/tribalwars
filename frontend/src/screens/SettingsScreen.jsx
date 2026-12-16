@@ -1,5 +1,5 @@
 // screen=settings: Profile (text, location, birthday), Settings (account-wide options, lib/prefs.js), Change password,
-// Delete account and Block player (blocked mail senders). The original has none of these pages, so they use game.css classes only.
+// Vacation mode, Delete account and Block player (blocked mail senders). The original has none of these pages, so they use game.css classes only.
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { ModeMenu } from "../lib/ui";
@@ -11,6 +11,7 @@ const MODES = [
   ["profile", "Profile"],
   ["settings", "Settings"],
   ["change_passwd", "Change password"],
+  ["vacation", "Vacation mode"],
   ["delete", "Delete account"],
   ["block", "Block player"],
 ];
@@ -160,6 +161,44 @@ function PasswordForm({ onChanged }) {
   );
 }
 
+function VacationForm() {
+  const [since, setSince] = useState(undefined);
+  useEffect(() => {
+    api.vacation().then((v) => setSince(v.since ?? null)).catch(() => setSince(null));
+  }, []);
+  const [submit, boxes] = useSubmit(async () => {
+    const v = await api.setVacation(!since);
+    setSince(v.since ?? null);
+    return v.on ? "Vacation mode is on." : "Vacation mode is off.";
+  });
+  if (since === undefined) return <p>Loading…</p>;
+  return (
+    <form onSubmit={submit}>
+      {boxes}
+      <table className="vis">
+        <tbody>
+          <tr>
+            <th>Vacation mode</th>
+          </tr>
+          <tr>
+            <td>
+              While vacation mode is on, nobody can attack your villages and they are never taken over as abandoned.
+              Production and queues keep running, but you can't send attacks or support yourself. It can't be turned on
+              while attacks are on the way to you.
+            </td>
+          </tr>
+          <tr>
+            <td>{since ? <>Vacation mode is <b>on</b> since {new Date(since).toLocaleString()}.</> : <>Vacation mode is <b>off</b>.</>}</td>
+          </tr>
+          <tr>
+            <td><input className="btn" type="submit" value={since ? "Turn off" : "Turn on"} /></td>
+          </tr>
+        </tbody>
+      </table>
+    </form>
+  );
+}
+
 function DeleteForm({ onDeleted }) {
   const [password, setPassword] = useState("");
   const [submit, boxes] = useSubmit(async () => {
@@ -216,6 +255,8 @@ export function SettingsScreen({ mode, go, onPasswordChanged, onDeleted }) {
                 <PrefsForm />
               ) : current === "change_passwd" ? (
                 <PasswordForm onChanged={onPasswordChanged} />
+              ) : current === "vacation" ? (
+                <VacationForm />
               ) : (
                 <DeleteForm onDeleted={onDeleted} />
               )}

@@ -22,4 +22,7 @@ public interface MovementRepository extends JpaRepository<Movement, Long> {
     // Commands of one type a player has on the way to villages of the given owners (a war declared by attacking stands while one is underway).
     @Query("select count(m) from Movement m where m.type = :type and m.originVillage.owner.id = :sender and m.targetVillage.owner.id in :owners")
     long countFromOwnerTo(@Param("sender") Long senderAccountId, @Param("owners") java.util.Collection<Long> ownerIds, @Param("type") MovementType type);
+    // Commands of one type on the way to a player's villages from somebody else.
+    @Query("select count(m) from Movement m where m.type = :type and m.targetVillage.owner.id = :owner and m.originVillage.owner.id <> :owner")
+    long countIncoming(@Param("owner") Long ownerId, @Param("type") MovementType type);
 }

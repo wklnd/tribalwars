@@ -69,6 +69,7 @@ public class MovementService {
 
     @Transactional(noRollbackFor = MovementException.class) // NPCs try things that may be refused
     public Movement sendAttack(Village origin, Village target, Map<UnitType, Integer> requestedUnits) {
+        refuseOnVacation(origin);
         if (origin.getId().equals(target.getId())) {
             throw new MovementException("Cannot attack your own village");
         }
@@ -76,6 +77,9 @@ public class MovementService {
             throw new MovementException("Cannot attack your own village");
         }
         boolean self = isSameOwner(origin, target); // protection and the farm rule shield a player from others
+        if (!self && target.getOwner() != null && target.getOwner().isOnVacation()) {
+            throw new MovementException("This player is in vacation mode and cannot be attacked");
+        }
         if (!self && underProtection(target)) {
             throw new MovementException("This player is under beginner protection and cannot be attacked yet");
         }
@@ -108,10 +112,19 @@ public class MovementService {
                 .sum();
     }
 
-    // Real players (not NPCs) cannot be attacked until their account is older than the world's beginner protection.
+    private static void refuseOnVacation(Village origin) {
+        if (origin.getOwner() != null && origin.getOwner().isOnVacation()) {
+            throw new MovementException("You are in vacation mode. Turn it off in the settings to send troops.");
+        }
+    }
+
+    // Real players (not NPCs) cannot be attacked until their account is older than the world's beginner protection,
+    // nor while they are in vacation mode.
     public static boolean underProtection(Village target) {
         Account owner = target.getOwner();
-        if (owner == null || owner.isNpc() || owner.getCreatedAt() == null) return false;
+        if (owner == null || owner.isNpc()) return false;
+        if (owner.isOnVacation()) return true;
+        if (owner.getCreatedAt() == null) return false;
         double minutes = WorldSettings.number(target.getWorld(), "beginnerProtection");
         return minutes > 0 && java.time.Duration.between(owner.getCreatedAt(), Instant.now()).toMinutes() < minutes;
     }
@@ -119,6 +132,7 @@ public class MovementService {
     // The troops stay stationed there, they do not return.
     @Transactional(noRollbackFor = MovementException.class)
     public Movement sendSupport(Village origin, Village target, Map<UnitType, Integer> requestedUnits) {
+        refuseOnVacation(origin);
         if (origin.getId().equals(target.getId())) {
             throw new MovementException("The troops are already in this village");
         }

@@ -3,6 +3,7 @@ package se.oscarwiklund.twlan2.backend.web;
 import se.oscarwiklund.twlan2.backend.domain.Account;
 import se.oscarwiklund.twlan2.backend.service.AdminService;
 import se.oscarwiklund.twlan2.backend.service.AuthService;
+import se.oscarwiklund.twlan2.backend.service.VacationService;
 import org.springframework.web.bind.annotation.*;
 
 // The player's own account: settings:change_passwd, settings:delete, settings:settings.
@@ -13,11 +14,14 @@ public class AccountController {
     public record PasswordRequest(String current, String password) {}
     public record TokenDto(String token) {}
     public record PrefsDto(String prefs) {}
+    public record VacationDto(Boolean on, java.time.Instant since) {}
 
     private final AuthService auth;
     private final AdminService admin;
+    private final VacationService vacation;
 
-    public AccountController(AuthService auth, AdminService admin) {
+    public AccountController(AuthService auth, AdminService admin, VacationService vacation) {
+        this.vacation = vacation;
         this.auth = auth;
         this.admin = admin;
     }
@@ -47,5 +51,17 @@ public class AccountController {
     public PrefsDto savePrefs(@RequestBody PrefsDto body) {
         auth.savePrefs(me(), body.prefs());
         return body;
+    }
+
+    @GetMapping("/vacation")
+    public VacationDto vacation() {
+        var since = vacation.since(me());
+        return new VacationDto(since != null, since);
+    }
+
+    @PutMapping("/vacation")
+    public VacationDto setVacation(@RequestBody VacationDto body) {
+        var since = vacation.set(me(), Boolean.TRUE.equals(body.on()));
+        return new VacationDto(since != null, since);
     }
 }

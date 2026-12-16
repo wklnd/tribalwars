@@ -25,6 +25,8 @@ public class Account {
     private Instant createdAt = Instant.now();
     // Set each time a session is created (login/register); null for accounts that predate this column.
     private Instant lastLoginAt;
+    // Vacation mode: set while on (can't be attacked, can't attack, never swept as abandoned).
+    private Instant vacationSince;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -49,4 +51,8 @@ public class Account {
 
     public Instant getLastLoginAt() { return lastLoginAt; }
     public void setLastLoginAt(Instant lastLoginAt) { this.lastLoginAt = lastLoginAt; }
+
+    public Instant getVacationSince() { return vacationSince; }
+    public void setVacationSince(Instant vacationSince) { this.vacationSince = vacationSince; }
+    public boolean isOnVacation() { return vacationSince != null; }
 }

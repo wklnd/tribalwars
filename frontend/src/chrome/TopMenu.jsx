@@ -96,6 +96,7 @@ export const MENU = [
       ["Profile", "settings:profile"],
       ["Settings", "settings:settings"],
       ["Change password", "settings:change_passwd"],
+      ["Vacation mode", "settings:vacation"],
       ["Delete account", "settings:delete"],
       ["Notifications", "settings:notify"],
       ["Edit quick bar", "settings:quickbar"],

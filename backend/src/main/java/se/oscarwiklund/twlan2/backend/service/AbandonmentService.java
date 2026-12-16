@@ -64,7 +64,7 @@ public class AbandonmentService {
                 if (owner == null) continue;
                 boolean abandoned = owner.isNpc()
                         ? NpcRetirement.isRetired(owner, world, now)
-                        : minutes > 0 && !owner.isAdmin() && owner.getLastLoginAt() != null
+                        : minutes > 0 && !owner.isAdmin() && !owner.isOnVacation() && owner.getLastLoginAt() != null
                                 && upMinutesSince(runs, owner.getLastLoginAt(), now) >= minutes;
                 if (!abandoned) continue;
                 market.dropVillage(v.getId()); // its offers go, so nobody trades with an empty village
