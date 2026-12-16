@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Added an inventory and a daily login bonus. Chests drop resource packages and village boosts.
 - Vacation mode in the settings: while it is on nobody can attack you, and your villages are never taken as abandoned.
 - Players no longer lose their villages as abandoned because the server was switched off for a while.
 - Admin panel: new Health page with tick times, memory and recent server warnings and errors.

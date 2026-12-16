@@ -456,7 +456,7 @@ export function isResearched(village, id) {
    recruit building (Barracks / Stable / Workshop), shortened by the village's bonus if it has a recruiting one. */
 export function recruitSeconds(village, id) {
   const level = reqLevel(village, UNIT_RECRUIT[id].building);
-  const bonus = recruitFactor(village.bonus, UNIT_RECRUIT[id].building); // bonus village: faster in its barracks / stable / workshop
+  const bonus = recruitFactor(village, UNIT_RECRUIT[id].building); // bonus village / inventory boost: faster in its barracks / stable / workshop
   return Math.max(1, Math.round((UNIT_RECRUIT[id].time * (2 / 3) / Math.pow(1.06, level) * bonus) / (village.worldSpeed || 1)));
 }
 

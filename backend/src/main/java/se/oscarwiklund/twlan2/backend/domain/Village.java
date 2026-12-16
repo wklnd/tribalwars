@@ -46,6 +46,9 @@ public class Village {
     // BonusType.code of the bonus this village carries; null = none. It stays when the village changes hands.
     private Integer bonusCode;
 
+    // Bits of the permanent inventory boosts used on this village (ItemType.bit); null = none. Stays on conquest like bonusCode.
+    private Integer itemBoosts;
+
     // A rune village for the Rune victory condition; null/false = ordinary village. Like bonusCode, it stays
     // when the village changes hands - that's precisely when it should start scoring for the new owner's tribe.
     private Boolean isRune;
@@ -90,6 +93,8 @@ public class Village {
     public void setLoyaltyUpdatedAt(Instant loyaltyUpdatedAt) { this.loyaltyUpdatedAt = loyaltyUpdatedAt; }
 
     public Integer getBonusCode() { return bonusCode; }
+    public Integer getItemBoosts() { return itemBoosts; }
+    public void setItemBoosts(Integer itemBoosts) { this.itemBoosts = itemBoosts; }
     public void setBonusCode(Integer bonusCode) { this.bonusCode = bonusCode; }
 
     public boolean isRune() { return Boolean.TRUE.equals(isRune); }
