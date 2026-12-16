@@ -317,6 +317,7 @@ api.admin = {
   updateWorld: (id, body) => adminRequest("/worlds/" + id, "PUT", body),
   deleteWorld: (id) => adminRequest("/worlds/" + id, "DELETE"),
   compactWorld: (id) => adminRequest("/worlds/" + id + "/compact", "POST"),
+  copyWorld: (id, name) => adminRequest("/worlds/" + id + "/copy", "POST", { name }),
   worldPlayers: (id) => adminRequest("/worlds/" + id + "/players"),
   removePlayer: (worldId, accountId, body) => adminRequest("/worlds/" + worldId + "/players/" + accountId + "/remove", "POST", body),
   worldNpcs: (worldId) => adminRequest("/worlds/" + worldId + "/npcs"),

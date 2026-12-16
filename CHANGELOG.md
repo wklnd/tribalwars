@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Admin panel: open a new round of a world with the same settings.
 - Opponents defeated rankings can be split into attacker, defender and supporter, and supporters now get their share of the kills.
 - Admin panel: troop movements per world (turn back or bring home), ban accounts, and a log of admin changes.
 - Mass recruitment and mass decommissioning: order units in all your villages from one page.

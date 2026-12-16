@@ -148,6 +148,19 @@ public class AdminService {
         return worldDto(w);
     }
 
+    // A new round: a fresh, empty world with the old one's speed, settings and victory condition. The old world stays.
+    @Transactional
+    public AdminDto.WorldRow copyWorld(Long id, String name) {
+        World old = world(id);
+        String n = name == null || name.isBlank() ? old.getName() + " (new round)" : name.trim();
+        World w = worldService.createWorld(n, old.getSpeed());
+        w.getSettings().putAll(old.getSettings());
+        worlds.save(w);
+        WorldVictory wv = victoryService.getOrDefault(old);
+        if (wv.getType() != VictoryType.NONE) victoryService.configure(w, wv.getType(), victoryService.paramsAsMap(wv));
+        return worldDto(w);
+    }
+
     @Transactional
     public AdminDto.WorldRow updateWorld(Long id, WorldRequest req) {
         World w = world(id);

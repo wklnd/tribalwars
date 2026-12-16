@@ -77,6 +77,11 @@ public class AdminController {
     @PostMapping("/worlds")
     public WorldRow createWorld(@RequestBody WorldRequest request) { return admin.createWorld(request); }
 
+    public record CopyRequest(String name) {}
+
+    @PostMapping("/worlds/{id}/copy")
+    public WorldRow copyWorld(@PathVariable Long id, @RequestBody CopyRequest r) { return admin.copyWorld(id, r.name()); }
+
     @PutMapping("/worlds/{id}")
     public WorldRow updateWorld(@PathVariable Long id, @RequestBody WorldRequest request) { return admin.updateWorld(id, request); }
 

@@ -40,6 +40,22 @@ export function WorldSettings({ world, catalog, reloadWorlds, go }) {
   const [deleting, setDeleting] = useState(false);
   const [confirmingCompact, setConfirmingCompact] = useState(false);
   const [compacting, setCompacting] = useState(false);
+  const [roundName, setRoundName] = useState(`${world.name} (new round)`);
+  const [copying, setCopying] = useState(false);
+
+  const newRound = async () => {
+    setCopying(true);
+    try {
+      const w = await A.copyWorld(world.id, roundName);
+      toast(`"${w.name}" is open. Players join it from the world list.`);
+      await reloadWorlds?.();
+      go("w/" + w.id);
+    } catch (err) {
+      toast(err.message, "bad");
+    } finally {
+      setCopying(false);
+    }
+  };
 
   const compact = async () => {
     setCompacting(true);
@@ -129,6 +145,16 @@ export function WorldSettings({ world, catalog, reloadWorlds, go }) {
             <p>Moves every village (players, NPCs and barbarians) to a new random spot in one dense disc around the centre, like the original's world map. Only the coordinates change; nothing else is touched.</p>
           </div>
           <Btn icon="map" onClick={() => setConfirmingCompact(true)}>Compact world</Btn>
+        </div>
+      </Card>
+      <Card title="New round" sub="Start this world over without touching it">
+        <div className="dz">
+          <div>
+            <strong>Open a new round</strong>
+            <p>Opens a new, empty world with the same speed, settings and victory condition. This world stays as it is; delete it below when you no longer need it.</p>
+            <input className="inp" value={roundName} onChange={(e) => setRoundName(e.target.value)} aria-label="Name of the new world" />
+          </div>
+          <Btn icon="plus" busy={copying} onClick={newRound}>Open new round</Btn>
         </div>
       </Card>
       <Card title="Danger zone" className="danger-zone">

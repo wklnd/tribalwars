@@ -22,6 +22,7 @@ class AdminToolsTest {
     @Autowired UnitStockRepository stocks;
     @Autowired MovementService movements;
     @Autowired MovementRepository movementRepo;
+    @Autowired WorldRepository worldRepo;
 
     @Test
     void aBannedAccountIsLoggedOutAndCannotLogIn() {
@@ -59,5 +60,16 @@ class AdminToolsTest {
         var left = movements.adminList(world.getId());
         assertEquals(1, left.size());
         assertEquals("RETURN", left.get(0).type());
+    }
+
+    @Test
+    void aNewRoundCopiesSpeedAndSettings() {
+        World old = worlds.createWorld("round-one", 250);
+        old.getSettings().put("npcStartCount", "3");
+        var row = admin.copyWorld(old.getId(), "round-two");
+        assertEquals("round-two", row.name());
+        World fresh = worldRepo.findById(row.id()).orElseThrow();
+        assertEquals(250, fresh.getSpeed());
+        assertEquals("3", fresh.getSettings().get("npcStartCount"));
     }
 }
