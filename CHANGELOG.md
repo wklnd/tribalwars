@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+New start option --twlan.grant-admin=<name> makes a player admin; the save file's location is printed at startup.
 Login works behind an HTTPS reverse proxy, and the database console is off unless started with the twlan script.
 - The README uses the new name too.
 - The game is now called Tribal Wars Lan.

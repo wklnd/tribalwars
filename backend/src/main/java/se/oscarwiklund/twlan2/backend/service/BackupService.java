@@ -46,6 +46,7 @@ public class BackupService {
         this.dbFile = dbFile(env);
         this.autoKeep = env.getProperty("game.auto-backup-keep", Integer.class, 7);
         this.autoOn = autoKeep > 0;
+        if (dbFile != null) LOG.info("Save file: {}", dbFile.toAbsolutePath().normalize());
     }
 
     // Every game.auto-backup-ms (a day); only the newest game.auto-backup-keep automatic ones stay (0 = no automatic backups).
