@@ -11,22 +11,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.File;
-import java.io.IOException;
 import java.lang.management.ManagementFactory;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 public class AdminService {
 
-    private static final Path BACKUP_DIR = Path.of("backups");
     private final WorldRepository worlds;
     private final VillageRepository villages;
     private final AccountRepository accounts;
@@ -40,6 +32,7 @@ public class AdminService {
     private final WorldService worldService;
     private final VillageService villageService;
     private final JdbcTemplate jdbc;
+    private final BackupService backupService;
     private final AchievementService achievements;
     private final StatsService stats;
     private final NobleService nobles;
@@ -64,7 +57,8 @@ public class AdminService {
                         JdbcTemplate jdbc, AchievementService achievements, StatsService stats,
                         NobleService nobles, FarmService farm, ResearchService research, TribeService tribes, SupportService support, GroupService groups, MarketService market, MailService mail, NpcProfiles npcProfiles, NpcLogService npcLog,
                         se.oscarwiklund.twlan2.backend.service.npc.NpcIntelService npcIntel, VictoryService victoryService,
-                        MapGroupService mapGroups, VillageNoteService villageNotes) {
+                        MapGroupService mapGroups, VillageNoteService villageNotes, BackupService backupService) {
+        this.backupService = backupService;
         this.victoryService = victoryService;
         this.npcIntel = npcIntel;
         this.npcProfiles = npcProfiles;
@@ -105,47 +99,10 @@ public class AdminService {
         long npc = all.stream().filter(v -> v.getOwnerType() == OwnerType.PLAYER && isNpc(v)).count();
         long barb = all.stream().filter(v -> v.getOwnerType() == OwnerType.BARBARIAN).count();
         List<Account> accs = accounts.findAll();
-        File db = new File("data/twlan2.mv.db");
         return new Dashboard(accs.stream().filter(a -> !a.isNpc()).count(), accs.stream().filter(Account::isNpc).count(),
                 worlds.count(), new VillageCounts(player, npc, barb), buildQueue.count(), trainQueue.count(), movements.count(),
                 ManagementFactory.getRuntimeMXBean().getUptime() / 1000, System.getProperty("java.version"),
-                db.exists() ? db.length() : 0, backups());
-    }
-
-    public List<Backup> backups() {
-        if (!Files.isDirectory(BACKUP_DIR)) return List.of();
-        try (var files = Files.list(BACKUP_DIR)) {
-            return files.filter(p -> p.getFileName().toString().endsWith(".zip"))
-                    .map(p -> {
-                        try {
-                            return new Backup(p.getFileName().toString(), Files.size(p), Files.getLastModifiedTime(p).toInstant());
-                        } catch (IOException e) {
-                            return null;
-                        }
-                    })
-                    .filter(Objects::nonNull)
-                    .sorted(Comparator.comparing(Backup::createdAt).reversed())
-                    .toList();
-        } catch (IOException e) {
-            return List.of();
-        }
-    }
-
-    // H2 online backup of the whole save (all worlds, accounts) to backend/backups/.
-    public Backup backup() {
-        try {
-            Files.createDirectories(BACKUP_DIR);
-        } catch (IOException e) {
-            throw new IllegalStateException("Could not create the backup folder", e);
-        }
-        String name = "twlan-" + LocalDateTime.now(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".zip";
-        jdbc.execute("BACKUP TO '" + BACKUP_DIR.resolve(name).toAbsolutePath().toString().replace("'", "''") + "'");
-        try {
-            Path p = BACKUP_DIR.resolve(name);
-            return new Backup(name, Files.size(p), Instant.now());
-        } catch (IOException e) {
-            throw new IllegalStateException("Backup file missing", e);
-        }
+                backupService.dbSize(), backupService.list(), backupService.pendingRestore());
     }
 
     // ---- catalog -------------------------------------------------------------------------------------------

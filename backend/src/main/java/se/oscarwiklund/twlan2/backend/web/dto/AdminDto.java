@@ -13,7 +13,7 @@ public final class AdminDto {
 
     public record Dashboard(long accounts, long npcs, long worlds, VillageCounts villages, long queuedBuilds,
                             long queuedTrainings, long movements, long uptimeSeconds, String javaVersion,
-                            long dbSizeBytes, List<Backup> backups) {}
+                            long dbSizeBytes, List<Backup> backups, String pendingRestore) {}
 
     public record BuildingInfo(String type, int maxLevel, int startLevel, Map<String, Integer> requirements) {}
     public record UnitInfo(String type) {}

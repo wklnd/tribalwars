@@ -96,6 +96,29 @@ export function Dashboard({ worlds, go }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
 
+  const [restoring, setRestoring] = useState(null);
+  const restore = async () => {
+    setBusy(true);
+    try {
+      const b = await A.restoreBackup(restoring);
+      toast(`Restore scheduled. Current state saved as ${b.name}. Restart the server to finish.`);
+      setRestoring(null);
+      reload();
+    } catch (err) {
+      toast(err.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancelRestore = async () => {
+    try {
+      await A.cancelRestore();
+      reload();
+    } catch (err) {
+      toast(err.message, "bad");
+    }
+  };
+
   const backup = async () => {
     setBusy(true);
     try {
@@ -180,10 +203,16 @@ export function Dashboard({ worlds, go }) {
 
       <Card
         title="Backups"
-        sub="Database snapshots stored on the server (backend/backups)."
+        sub="Snapshots of the whole save, stored on the server. A restore replaces the save at the next server start."
         flush
         actions={<Btn variant="primary" size="sm" icon="db" busy={busy} onClick={backup}>Create backup</Btn>}
       >
+        {data.pendingRestore ? (
+          <Notice tone="warn">
+            <strong>{data.pendingRestore}</strong> will be restored when the server restarts. Everything that happens
+            until then is lost. <Btn size="sm" onClick={cancelRestore}>Cancel restore</Btn>
+          </Notice>
+        ) : null}
         {backups.length ? (
           <table className="tbl">
             <thead>
@@ -191,6 +220,7 @@ export function Dashboard({ worlds, go }) {
                 <th>File</th>
                 <th className="num">Size</th>
                 <th>Created</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -199,6 +229,10 @@ export function Dashboard({ worlds, go }) {
                   <td className="mono">{b.name}</td>
                   <td className="num">{fmtBytes(b.sizeBytes)}</td>
                   <td>{fmtDate(b.createdAt)}</td>
+                  <td className="acts">
+                    <Btn size="sm" onClick={() => A.downloadBackup(b.name).catch((err) => toast(err.message, "bad"))}>Download</Btn>
+                    <Btn size="sm" onClick={() => setRestoring(b.name)}>Restore</Btn>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -207,6 +241,15 @@ export function Dashboard({ worlds, go }) {
           <Empty title="No backups yet">Create one before you try something risky.</Empty>
         )}
       </Card>
+      {restoring ? (
+        <ConfirmDialog title="Restore backup" confirmLabel="Restore at next start" danger busy={busy}
+          onCancel={() => setRestoring(null)} onConfirm={restore}>
+          <p>
+            The save will be replaced by <strong>{restoring}</strong> the next time the server starts. The current state is
+            backed up first, so you can go back. Restart the server afterwards to finish.
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </>
   );
 }

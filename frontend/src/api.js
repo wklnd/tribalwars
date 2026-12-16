@@ -286,6 +286,17 @@ async function adminRequest(path, method = "GET", body) {
 api.admin = {
   dashboard: () => adminRequest("/dashboard"),
   backup: () => adminRequest("/backup", "POST"),
+  restoreBackup: (name) => adminRequest("/backups/" + encodeURIComponent(name) + "/restore", "POST"),
+  cancelRestore: () => adminRequest("/backups/restore", "DELETE"),
+  // a plain link can't send the login token, so fetch the file and hand it to the browser
+  downloadBackup: async (name) => {
+    const res = await fetch(BASE + "/admin/backups/" + encodeURIComponent(name), { headers: { Authorization: "Bearer " + getToken() } });
+    if (!res.ok) throw new Error(`Download failed: ${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  },
   health: () => adminRequest("/health"),
   clearHealthLogs: () => adminRequest("/health/logs", "DELETE"),
   catalog: () => adminRequest("/catalog"),

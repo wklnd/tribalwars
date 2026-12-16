@@ -1,6 +1,7 @@
 package se.oscarwiklund.twlan2.backend.web;
 
 import se.oscarwiklund.twlan2.backend.service.AdminService;
+import se.oscarwiklund.twlan2.backend.service.BackupService;
 import se.oscarwiklund.twlan2.backend.service.TribeService;
 import se.oscarwiklund.twlan2.backend.web.dto.AdminDto.*;
 import org.springframework.http.HttpStatus;
@@ -14,16 +15,37 @@ import java.util.List;
 public class AdminController {
 
     private final AdminService admin;
+    private final BackupService backups;
 
-    public AdminController(AdminService admin) {
+    public AdminController(AdminService admin, BackupService backups) {
         this.admin = admin;
+        this.backups = backups;
     }
 
     @GetMapping("/dashboard")
     public Dashboard dashboard() { return admin.dashboard(); }
 
     @PostMapping("/backup")
-    public Backup backup() { return admin.backup(); }
+    public Backup backup() { return backups.create(); }
+
+    @GetMapping("/backups/{name}")
+    public org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> download(@PathVariable String name) {
+        var file = backups.file(name);
+        return org.springframework.http.ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + "\"")
+                .contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM)
+                .body(new org.springframework.core.io.FileSystemResource(file));
+    }
+
+    // Applied at the next server start; the current state is backed up first.
+    @PostMapping("/backups/{name}/restore")
+    public Backup restore(@PathVariable String name) { return backups.scheduleRestore(name); }
+
+    @DeleteMapping("/backups/restore")
+    public java.util.Map<String, Boolean> cancelRestore() {
+        backups.cancelRestore();
+        return java.util.Map.of("cancelled", true);
+    }
 
     @GetMapping("/catalog")
     public Catalog catalog() { return admin.catalog(); }
