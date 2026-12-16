@@ -4,8 +4,8 @@
 // documents styled by start2.css, so while any of them are mounted we swap stylesheets / body id+class /
 // <html> attributes / <title>, and return an exact undo function.
 
-export const START_TITLE = "tribalwars - nilz clone";
-export const JOIN_TITLE = "tribalwars - nilz clone - Join";
+export const START_TITLE = "Tribal Wars Lan";
+export const JOIN_TITLE = "Tribal Wars Lan - Join";
 // Stylesheets of the game shell.
 const CLASHING_START = ["/game.css", "/overview.css", "/map.css", "/village_target.css"];
 

@@ -392,7 +392,7 @@ export default function App() {
   }, [village, screen, seenReport, newestReport, seenKey, seenLoaded, worldId]);
 
   useEffect(() => {
-    if (village) document.title = `${village.name} (${village.x}|${village.y}) - tribalwars - nilz clone - ${village.worldName ?? "Welt 1"}`;
+    if (village) document.title = `${village.name} (${village.x}|${village.y}) - Tribal Wars Lan - ${village.worldName ?? "Welt 1"}`;
   }, [village]);
 
   // UI.InfoMessage / UI.ErrorMessage of the original: a box that hides itself after ~2s
@@ -626,7 +626,7 @@ export default function App() {
         <div id="footer_logo" />
         <div id="linkContainer">
           <div id="footer_left">
-            <a href="#" onClick={(e) => e.preventDefault()}>tribalwars - nilz clone</a>
+            <a href="#" onClick={(e) => e.preventDefault()}>Tribal Wars Lan</a>
             {"\u00a0-\u00a0"}
             <a href={ISSUES_URL} target="_blank" rel="noreferrer">Support</a>
             {"\u00a0-\u00a0"}

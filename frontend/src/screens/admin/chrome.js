@@ -2,7 +2,7 @@
 // /admin-ui.css (everything is scoped under the .adm root) is loaded; everything is undone by the returned function.
 // `onReady` fires once the stylesheet is in place, so the panel is never shown unstyled.
 
-export const ADMIN_TITLE = "Admin - tribalwars nilz clone";
+export const ADMIN_TITLE = "Admin - Tribal Wars Lan";
 const CLASHING = ["/game.css", "/overview.css", "/map.css", "/village_target.css"];
 
 export function enterAdminPage(onReady) {

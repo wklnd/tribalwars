@@ -32,8 +32,7 @@ export function JoinPage({ world, onJoin, onBack, error }) {
     <div className="tw2-page">
       <div className="tw2-banner">
         <h1>
-          tribalwars
-          <span className="sub">- nilz clone -</span>
+          Tribal Wars Lan
         </h1>
       </div>
       <div className="tw2-content">

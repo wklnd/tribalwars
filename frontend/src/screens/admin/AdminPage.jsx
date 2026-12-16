@@ -247,7 +247,7 @@ export function AdminPage({ account, onExit }) {
           <span className="brand-mark" aria-hidden="true">N</span>
           <div>
             <strong>Tribal Wars</strong>
-            <small>tribalwars admin</small>
+            <small>Tribal Wars Lan admin</small>
           </div>
         </div>
         <nav className="nav" aria-label="Admin navigation">
