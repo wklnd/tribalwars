@@ -15,7 +15,7 @@ function validateField(type, value) {
     if (v.length < 4) return "The name has to contain at least 4 characters!";
     if (v.length > 50) return "The name may not exceed 50 characters!";
   } else {
-    if (v.length < 4) return "The password has to contain at least 4 characters!";
+    if (v.length < 8) return "The password has to contain at least 8 characters!";
     if (v.length > 50) return "The password may not exceed 50 characters!";
   }
   return null;

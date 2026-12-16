@@ -24,8 +24,8 @@ class RefusedRequestContextTest {
 
     @Test
     void aRefusedRequestLeavesNoLoginBehind() throws Exception {
-        AuthService.Login first = auth.register("refusedA" + System.nanoTime() % 100000, "secret1");
-        AuthService.Login second = auth.register("refusedB" + System.nanoTime() % 100000, "secret1");
+        AuthService.Login first = auth.register("refusedA" + System.nanoTime() % 100000, "secret12");
+        AuthService.Login second = auth.register("refusedB" + System.nanoTime() % 100000, "secret12");
         String token = !first.account().isAdmin() ? first.token() : second.token(); // the first real account may be admin
 
         mvc.perform(get("/api/admin/worlds").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());

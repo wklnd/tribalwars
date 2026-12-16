@@ -198,7 +198,7 @@ public class AdminService {
         stats.deleteWorldData(w.getId());
         nobles.deleteWorldData(w.getId());
         farm.deleteWorldData(w.getId());
-        for (String t : List.of("inventory_item", "inventory_change", "daily_bonus")) jdbc.update("DELETE FROM " + t + " WHERE world_id = ?", w.getId());
+        for (String t : List.of("inventory_item", "inventory_change", "daily_bonus", "world_victory", "world_victory_tribe")) jdbc.update("DELETE FROM " + t + " WHERE world_id = ?", w.getId());
         worlds.delete(w);
     }
 
@@ -501,6 +501,11 @@ public class AdminService {
                 unitStock.save(row);
             }
         }
+        int cap = villageService.warehouseCapacity(v);
+        v.setWood(Math.min(v.getWood(), cap));
+        v.setClay(Math.min(v.getClay(), cap));
+        v.setIron(Math.min(v.getIron(), cap));
+        villages.save(v);
         return detail(v);
     }
 
@@ -644,6 +649,7 @@ public class AdminService {
         sessions.deleteByAccountId(a.getId());
         reports.deleteAll(reports.findByAccountId(a.getId()));
         jdbc.update("DELETE FROM friendship WHERE requester_id = ? OR target_id = ?", a.getId(), a.getId());
+        for (String t : List.of("player_profile", "paladin_profile")) jdbc.update("DELETE FROM " + t + " WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM account_prefs WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM report_read WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM report_seen WHERE account_id = ?", a.getId());

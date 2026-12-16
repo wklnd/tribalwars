@@ -201,7 +201,7 @@ export function Dashboard({ worlds, go }) {
         actions={<Btn icon="refresh" onClick={reload}>Refresh</Btn>}
       />
       <div className="stats">
-        <Stat label="Accounts" value={fmtInt(data.accounts)} sub={`${fmtInt(data.npcs)} of them NPC`} />
+        <Stat label="Accounts" value={fmtInt(data.accounts)} sub={`plus ${fmtInt(data.npcs)} NPCs`} />
         <Stat label="Worlds" value={fmtInt(data.worlds)} sub={`${fmtInt(totalVillages)} villages in total`} />
         <Stat label="Constructions" value={fmtInt(data.queuedBuilds)} sub="queued right now" tone={data.queuedBuilds ? "accent" : ""} />
         <Stat label="Recruitments" value={fmtInt(data.queuedTrainings)} sub="queued right now" tone={data.queuedTrainings ? "accent" : ""} />

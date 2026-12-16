@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Small fixes: clearer errors on bad requests, warehouse cap in the village editor, no duplicate forum names, passwords need 8 characters, cleaner world/account deletion.
 - Admin panel: open a new round of a world with the same settings.
 - Opponents defeated rankings can be split into attacker, defender and supporter, and supporters now get their share of the kills.
 - Admin panel: troop movements per world (turn back or bring home), ban accounts, and a log of admin changes.

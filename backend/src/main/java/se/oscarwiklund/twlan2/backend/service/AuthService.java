@@ -99,8 +99,8 @@ public class AuthService {
     private static final String REGISTRATION = "registrationOpen";
 
     private static void checkPassword(String name, String password) {
-        if (password == null || password.length() < 4 || password.length() > 50) {
-            throw new IllegalArgumentException("The password must be 4 to 50 characters long.");
+        if (password == null || password.length() < 8 || password.length() > 50) {
+            throw new IllegalArgumentException("The password must be 8 to 50 characters long.");
         }
         if (password.equalsIgnoreCase(name)) throw new IllegalArgumentException("The password may not be the same as your user name!");
     }

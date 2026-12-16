@@ -30,7 +30,7 @@ class AbandonmentLastSeenTest {
     private record Player(Account account, String token, Village village) {}
 
     private Player playerLastLoggedIn(World world, String name, Duration ago) {
-        AuthService.Login login = auth.register(name + System.nanoTime() % 100000, "secret1");
+        AuthService.Login login = auth.register(name + System.nanoTime() % 100000, "secret12");
         login.account().setAdmin(false); // (the first account ever registered is an admin)
         accounts.save(login.account());
         Village v = worlds.joinWorld(world, login.account());

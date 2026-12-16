@@ -20,8 +20,19 @@ public class ClientErrorController {
         return s.length() > max ? s.substring(0, max) + "…" : s;
     }
 
+    private long windowStart;
+    private int inWindow;
+
+    // At most 20 logged crashes a minute, so the public endpoint can't flood the log.
+    private synchronized boolean allowed() {
+        long now = System.currentTimeMillis();
+        if (now - windowStart > 60_000) { windowStart = now; inWindow = 0; }
+        return ++inWindow <= 20;
+    }
+
     @PostMapping("/api/client-error")
     public ResponseEntity<Void> report(@RequestBody Report r) {
+        if (!allowed()) return ResponseEntity.noContent().build();
         LOG.warn("Client render crash: {} | screen={} url={} ua={}\n{}",
                 cap(r.message(), 500), cap(r.screen(), 100), cap(r.url(), 300), cap(r.userAgent(), 200),
                 cap(r.componentStack() != null ? r.componentStack() : r.stack(), 4000));

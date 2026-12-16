@@ -26,16 +26,16 @@ class AdminToolsTest {
 
     @Test
     void aBannedAccountIsLoggedOutAndCannotLogIn() {
-        var boss = auth.register("boss" + System.nanoTime() % 100000, "secret1").account();
+        var boss = auth.register("boss" + System.nanoTime() % 100000, "secret12").account();
         boss.setAdmin(true);
         String name = "rogue" + System.nanoTime() % 100000;
-        var rogue = auth.register(name, "secret1");
+        var rogue = auth.register(name, "secret12");
         rogue.account().setAdmin(false);
         admin.setBanned(rogue.account().getId(), true, boss);
         assertTrue(auth.resolve(rogue.token()).isEmpty());
-        assertThrows(AuthService.AuthException.class, () -> auth.login(name, "secret1"));
+        assertThrows(AuthService.AuthException.class, () -> auth.login(name, "secret12"));
         admin.setBanned(rogue.account().getId(), false, boss);
-        assertNotNull(auth.login(name, "secret1").token());
+        assertNotNull(auth.login(name, "secret12").token());
         assertThrows(IllegalArgumentException.class, () -> admin.setBanned(boss.getId(), true, boss));
     }
 
@@ -71,5 +71,23 @@ class AdminToolsTest {
         World fresh = worldRepo.findById(row.id()).orElseThrow();
         assertEquals(250, fresh.getSpeed());
         assertEquals("3", fresh.getSettings().get("npcStartCount"));
+    }
+
+    @Test
+    void theVillageEditorKeepsResourcesInsideTheWarehouse() {
+        World world = worlds.createWorld("cap-test", 1);
+        var a = auth.register("capper" + System.nanoTime() % 100000, "secret12").account();
+        Village v = worlds.joinWorld(world, a);
+        var d = admin.updateVillage(v.getId(), new se.oscarwiklund.twlan2.backend.web.dto.AdminDto.VillageUpdate(null, 900000.0, 10.0, null, Map.of("WAREHOUSE", 1), null, null, null));
+        assertEquals(se.oscarwiklund.twlan2.backend.domain.BuildingType.warehouseCapacity(1), (int) Math.round(d.wood()));
+        assertEquals(10, (int) Math.round(d.clay()));
+    }
+
+    @Test
+    void aMissingEnumFieldIsABadRequest() {
+        var h = new se.oscarwiklund.twlan2.backend.web.ApiExceptionHandler();
+        NullPointerException npe = assertThrows(NullPointerException.class, () -> UnitType.valueOf(null));
+        assertEquals(400, h.handleNull(npe).getStatusCode().value());
+        assertEquals(500, h.handleNull(new NullPointerException("ours")).getStatusCode().value());
     }
 }

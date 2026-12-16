@@ -23,12 +23,12 @@ class LoginSecurityTest {
     @Test
     void wrongPasswordsSlowDownTheNextTries() {
         String name = "guess" + System.nanoTime() % 100000;
-        auth.register(name, "secret1");
+        auth.register(name, "secret12");
         for (int i = 0; i < LoginThrottle.FREE; i++) {
             AuthService.AuthException e = assertThrows(AuthService.AuthException.class, () -> auth.login(name, "wrong"));
             assertTrue(e.getMessage().startsWith("Wrong"));
         }
-        AuthService.AuthException blocked = assertThrows(AuthService.AuthException.class, () -> auth.login(name, "secret1"));
+        AuthService.AuthException blocked = assertThrows(AuthService.AuthException.class, () -> auth.login(name, "secret12"));
         assertTrue(blocked.getMessage().startsWith("Too many"), "even the right password waits");
         assertEquals(Duration.ofSeconds(30), LoginThrottle.delay(LoginThrottle.FREE));
         assertEquals(Duration.ofMinutes(15), LoginThrottle.delay(LoginThrottle.FREE + 9));
@@ -36,7 +36,7 @@ class LoginSecurityTest {
 
     @Test
     void aLoginUnusedFor30DaysEnds() {
-        String token = auth.register("idle" + System.nanoTime() % 100000, "secret1").token();
+        String token = auth.register("idle" + System.nanoTime() % 100000, "secret12").token();
         assertTrue(auth.resolve(token).isPresent());
         sessions.touch(token, Instant.now().minus(Duration.ofDays(31)));
         em.clear();
@@ -45,11 +45,11 @@ class LoginSecurityTest {
 
     @Test
     void closedRegistrationRefusesNewAccounts() {
-        var boss = auth.register("boss" + System.nanoTime() % 100000, "secret1").account();
+        var boss = auth.register("boss" + System.nanoTime() % 100000, "secret12").account();
         boss.setAdmin(true);
         auth.setRegistrationOpen(false);
-        assertThrows(IllegalArgumentException.class, () -> auth.register("late" + System.nanoTime() % 100000, "secret1"));
+        assertThrows(IllegalArgumentException.class, () -> auth.register("late" + System.nanoTime() % 100000, "secret12"));
         auth.setRegistrationOpen(true);
-        assertNotNull(auth.register("ontime" + System.nanoTime() % 100000, "secret1").token());
+        assertNotNull(auth.register("ontime" + System.nanoTime() % 100000, "secret12").token());
     }
 }

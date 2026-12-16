@@ -383,14 +383,21 @@ public class ForumService {
     public void createBoard(Account account, World world, BoardRequest req) {
         TribeMember m = admin(account, world);
         visibleBoards(m); // makes sure the defaults exist first
-        newBoard(m.getTribeId(), text(req.name(), 60, "a name"), kind(req.kind()), boards.findByTribeIdOrderByPositionAscIdAsc(m.getTribeId()).size());
+        String name = text(req.name(), 60, "a name");
+        List<ForumBoard> all = boards.findByTribeIdOrderByPositionAscIdAsc(m.getTribeId());
+        if (all.stream().anyMatch(b -> b.getName().equalsIgnoreCase(name))) throw new TribeService.TribeException("A forum with that name already exists");
+        newBoard(m.getTribeId(), name, kind(req.kind()), all.size());
     }
 
     @Transactional
     public void editBoard(Account account, World world, Long boardId, BoardRequest req) {
         TribeMember m = admin(account, world);
         ForumBoard b = boards.findById(boardId).filter(x -> x.getTribeId().equals(m.getTribeId())).orElseThrow(() -> new TribeService.TribeException("Forum not found"));
-        b.setName(text(req.name(), 60, "a name"));
+        String name = text(req.name(), 60, "a name");
+        if (boards.findByTribeIdOrderByPositionAscIdAsc(m.getTribeId()).stream().anyMatch(o -> !o.getId().equals(b.getId()) && o.getName().equalsIgnoreCase(name))) {
+            throw new TribeService.TribeException("A forum with that name already exists");
+        }
+        b.setName(name);
         b.setKind(kind(req.kind()));
         boards.save(b);
     }
