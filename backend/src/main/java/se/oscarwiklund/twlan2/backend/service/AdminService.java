@@ -620,6 +620,7 @@ public class AdminService {
         reports.deleteAll(reports.findByAccountId(a.getId()));
         jdbc.update("DELETE FROM friendship WHERE requester_id = ? OR target_id = ?", a.getId(), a.getId());
         jdbc.update("DELETE FROM account_prefs WHERE account_id = ?", a.getId());
+        jdbc.update("DELETE FROM world_join WHERE account_id = ?", a.getId());
         achievements.deleteAccountData(a.getId());
         stats.deleteAccountData(a.getId());
         nobles.deleteAccountData(a.getId());

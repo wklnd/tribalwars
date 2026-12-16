@@ -118,15 +118,18 @@ public class MovementService {
         }
     }
 
-    // Real players (not NPCs) cannot be attacked until their account is older than the world's beginner protection,
+    // Real players (not NPCs) cannot be attacked until they have played the world for its beginner protection,
     // nor while they are in vacation mode.
     public static boolean underProtection(Village target) {
         Account owner = target.getOwner();
         if (owner == null || owner.isNpc()) return false;
         if (owner.isOnVacation()) return true;
-        if (owner.getCreatedAt() == null) return false;
+        // counted from joining this world; accounts that joined before that was recorded use the account's age
+        Instant start = JoinTimes.of(owner.getId(), target.getWorld() == null ? null : target.getWorld().getId());
+        if (start == null) start = owner.getCreatedAt();
+        if (start == null) return false;
         double minutes = WorldSettings.number(target.getWorld(), "beginnerProtection");
-        return minutes > 0 && java.time.Duration.between(owner.getCreatedAt(), Instant.now()).toMinutes() < minutes;
+        return minutes > 0 && java.time.Duration.between(start, Instant.now()).toMinutes() < minutes;
     }
 
     // The troops stay stationed there, they do not return.

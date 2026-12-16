@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Beginner protection now starts when you join a world, not when your account was made. Ended worlds no longer take new players.
 - Docker: backups are now kept on the data volume, so they survive an update.
 - Admin panel: download backups, and restore one (applied at the next server start, after saving the current state).
 - Added an inventory and a daily login bonus. Chests drop resource packages and village boosts.

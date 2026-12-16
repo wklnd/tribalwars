@@ -42,13 +42,15 @@ public class WorldService implements CommandLineRunner {
     private final AccountRepository accountRepository;
     private final VictoryService victoryService;
     private final TransactionTemplate tx;
+    private final JoinTimes joinTimes;
 
     private static final Logger LOG = LoggerFactory.getLogger(WorldService.class);
 
     public WorldService(WorldRepository worldRepository, VillageRepository villageRepository,
                          BuildingRepository buildingRepository, UnitStockRepository unitStockRepository,
                          CombatReportRepository combatReportRepository, AccountRepository accountRepository,
-                         VictoryService victoryService, PlatformTransactionManager txManager) {
+                         VictoryService victoryService, PlatformTransactionManager txManager, JoinTimes joinTimes) {
+        this.joinTimes = joinTimes;
         this.tx = new TransactionTemplate(txManager);
         this.accountRepository = accountRepository;
         this.worldRepository = worldRepository;
@@ -141,7 +143,12 @@ public class WorldService implements CommandLineRunner {
         if (!WorldSettings.bool(world, "register") && !account.isNpc() && !account.isAdmin()) {
             throw new IllegalArgumentException("Registration is closed in " + world.getName() + ".");
         }
-        return createStartVillages(world, account);
+        if (!account.isNpc() && victoryService.isClosed(world)) {
+            throw new IllegalArgumentException(world.getName() + " has ended. Join another world.");
+        }
+        Village v = createStartVillages(world, account);
+        if (!account.isNpc()) joinTimes.joined(account.getId(), world.getId(), java.time.Instant.now());
+        return v;
     }
 
     @Transactional
