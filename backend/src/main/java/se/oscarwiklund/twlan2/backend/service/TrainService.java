@@ -106,7 +106,7 @@ public class TrainService {
         double speedFactor = paladin ? 1
                 : type == UnitType.SNOB ? 0.48 / Math.pow(1.06, buildingLevel)
                 : recruitFactor(buildingLevel) * BonusType.recruitTimeFactor(village, building);
-        long perUnitSeconds = settings.scaleSeconds(village, type.buildTimeSeconds * speedFactor);
+        long perUnitMillis = settings.scaleMillis(village, type.buildTimeSeconds * speedFactor);
 
         List<TrainQueueItem> queue = trainQueues.of(village, building);
 
@@ -115,13 +115,13 @@ public class TrainService {
         item.setType(type);
         item.setTotalCount(count);
         item.setProducedCount(0);
-        item.setPerUnitSeconds(perUnitSeconds);
+        item.setPerUnitMillis(perUnitMillis);
         item.setPosition(queue.size());
 
         if (queue.isEmpty()) {
             Instant now = Instant.now();
             item.setStartedAt(now);
-            item.setCompletesAt(now.plusSeconds(perUnitSeconds * count));
+            item.setCompletesAt(now.plusMillis(perUnitMillis * count));
         }
 
         return trainQueueItemRepository.save(item);
@@ -161,7 +161,7 @@ public class TrainService {
         }
 
         double speedFactor = recruitFactor(buildingLevel) * BonusType.recruitTimeFactor(village, building);
-        long perUnitSeconds = settings.scaleSeconds(village, type.buildTimeSeconds * speedFactor);
+        long perUnitMillis = settings.scaleMillis(village, type.buildTimeSeconds * speedFactor);
 
         List<TrainQueueItem> queue = trainQueues.of(village, building);
 
@@ -170,14 +170,14 @@ public class TrainService {
         item.setType(type);
         item.setTotalCount(count);
         item.setProducedCount(0);
-        item.setPerUnitSeconds(perUnitSeconds);
+        item.setPerUnitMillis(perUnitMillis);
         item.setPosition(queue.size());
         item.setDecommission(true);
 
         if (queue.isEmpty()) {
             Instant now = Instant.now();
             item.setStartedAt(now);
-            item.setCompletesAt(now.plusSeconds(perUnitSeconds * count));
+            item.setCompletesAt(now.plusMillis(perUnitMillis * count));
         }
 
         return trainQueueItemRepository.save(item);

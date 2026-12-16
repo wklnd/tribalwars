@@ -27,6 +27,11 @@ public class GameSettings {
     }
 
     // Floored at 1 second.
+    // Per-unit recruit time: no one-second floor, so fast worlds really are fast.
+    public long scaleMillis(Village village, double seconds) {
+        return Math.max(1, Math.round(seconds * 1000 / speedOf(village)));
+    }
+
     public long scaleSeconds(Village village, double seconds) {
         return Math.max(1, Math.round(seconds / speedOf(village)));
     }

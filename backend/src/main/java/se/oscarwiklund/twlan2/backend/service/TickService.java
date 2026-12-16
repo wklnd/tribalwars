@@ -141,8 +141,8 @@ public class TickService {
             if (item.getStartedAt() == null) {
                 continue;
             }
-            long elapsedSeconds = Math.max(0, now.getEpochSecond() - item.getStartedAt().getEpochSecond());
-            int newProduced = (int) Math.min(item.getTotalCount(), elapsedSeconds / item.getPerUnitSeconds());
+            long elapsedMillis = Math.max(0, now.toEpochMilli() - item.getStartedAt().toEpochMilli());
+            int newProduced = (int) Math.min(item.getTotalCount(), elapsedMillis / item.perUnitMillis());
             if (newProduced > item.getProducedCount()) {
                 int delta = newProduced - item.getProducedCount();
                 Village village = item.getVillage();
@@ -182,7 +182,7 @@ public class TickService {
             Village village = item.getVillage();
             trainQueueItemRepository.deleteByIdSafe(item.getId());
             // the next order starts when this one's last unit was done, not when the tick noticed (downtime, slow ticks)
-            Instant doneAt = item.getStartedAt().plusSeconds(item.getPerUnitSeconds() * item.getTotalCount());
+            Instant doneAt = item.getStartedAt().plusMillis(item.perUnitMillis() * item.getTotalCount());
             trainQueues.resequence(village, doneAt.isBefore(now) ? doneAt : now);
         }
     }

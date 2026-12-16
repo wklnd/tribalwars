@@ -24,6 +24,8 @@ public class TrainQueueItem {
     private Instant startedAt;
     private Instant completesAt;
     private long perUnitSeconds;
+    // sub-second units on fast worlds; null on rows from before it existed (then perUnitSeconds * 1000)
+    private Long perUnitMillis;
 
     private int position;
 
@@ -59,6 +61,11 @@ public class TrainQueueItem {
 
     public long getPerUnitSeconds() { return perUnitSeconds; }
     public void setPerUnitSeconds(long perUnitSeconds) { this.perUnitSeconds = perUnitSeconds; }
+    public long perUnitMillis() { return perUnitMillis != null ? perUnitMillis : perUnitSeconds * 1000; }
+    public void setPerUnitMillis(long ms) {
+        this.perUnitMillis = Math.max(1, ms);
+        this.perUnitSeconds = Math.max(1, Math.round(ms / 1000.0));
+    }
 
     public int getPosition() { return position; }
     public void setPosition(int position) { this.position = position; }

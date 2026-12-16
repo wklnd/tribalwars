@@ -38,7 +38,7 @@ public class TrainQueues {
                 q.setPosition(i);
                 if (i == 0 && q.getStartedAt() == null) {
                     q.setStartedAt(now);
-                    q.setCompletesAt(now.plusSeconds(q.getPerUnitSeconds() * (q.getTotalCount() - q.getProducedCount())));
+                    q.setCompletesAt(now.plusMillis(q.perUnitMillis() * (q.getTotalCount() - q.getProducedCount())));
                 }
                 items.save(q);
             }

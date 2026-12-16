@@ -457,7 +457,8 @@ export function isResearched(village, id) {
 export function recruitSeconds(village, id) {
   const level = reqLevel(village, UNIT_RECRUIT[id].building);
   const bonus = recruitFactor(village, UNIT_RECRUIT[id].building); // bonus village / inventory boost: faster in its barracks / stable / workshop
-  return Math.max(1, Math.round((UNIT_RECRUIT[id].time * (2 / 3) / Math.pow(1.06, level) * bonus) / (village.worldSpeed || 1)));
+  // fractional on fast worlds, like TrainService (whole milliseconds, no one-second floor)
+  return Math.max(1, Math.round((UNIT_RECRUIT[id].time * (2 / 3) / Math.pow(1.06, level) * bonus * 1000) / (village.worldSpeed || 1))) / 1000;
 }
 
 /* An own attack or support can be called off until its `cancelUntil` (MovementService.cancelUntil: 10 minutes after
