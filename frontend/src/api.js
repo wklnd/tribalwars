@@ -298,6 +298,8 @@ api.admin = {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   },
   health: () => adminRequest("/health"),
+  serverSettings: () => adminRequest("/server-settings"),
+  saveServerSettings: (body) => adminRequest("/server-settings", "PUT", body),
   clearHealthLogs: () => adminRequest("/health/logs", "DELETE"),
   catalog: () => adminRequest("/catalog"),
   worlds: () => adminRequest("/worlds"),

@@ -90,6 +90,27 @@ export function Health() {
   );
 }
 
+// New accounts on/off for the whole server (the very first account can always register).
+function RegistrationSwitch() {
+  const { data, reload } = useLoad(() => A.serverSettings(), []);
+  const toast = useToast();
+  if (!data) return null;
+  const toggle = async (e) => {
+    try {
+      await A.saveServerSettings({ registrationOpen: e.target.checked });
+      reload();
+    } catch (err) {
+      toast(err.message, "bad");
+    }
+  };
+  return (
+    <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12 }}>
+      <input type="checkbox" checked={data.registrationOpen} onChange={toggle} />
+      Allow new accounts to register
+    </label>
+  );
+}
+
 // ---- Dashboard ------------------------------------------------------------------------------------------------
 export function Dashboard({ worlds, go }) {
   const { data, error, reload } = useLoad(() => A.dashboard(), []);
@@ -169,6 +190,7 @@ export function Dashboard({ worlds, go }) {
         </Card>
         <Card title="Server">
           <KV rows={[["Uptime", fmtUptime(data.uptimeSeconds)], ["Java", data.javaVersion ?? "-"], ["Database size", fmtBytes(data.dbSizeBytes)]]} />
+          <RegistrationSwitch />
         </Card>
       </div>
 

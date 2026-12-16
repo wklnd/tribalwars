@@ -36,11 +36,16 @@ public class AuthService {
     private final WorldService worldService;
     private final TransactionTemplate touchTx;
     private final AccountPrefsRepository prefs;
+    private final LoginThrottle throttle;
+    private final se.oscarwiklund.twlan2.backend.repo.ServerSettingRepository serverSettings;
 
     private static final Logger LOG = LoggerFactory.getLogger(AuthService.class);
 
     public AuthService(AccountRepository accounts, AuthSessionRepository sessions, WorldService worldService,
-                       PlatformTransactionManager txManager, AccountPrefsRepository prefs) {
+                       PlatformTransactionManager txManager, AccountPrefsRepository prefs, LoginThrottle throttle,
+                       se.oscarwiklund.twlan2.backend.repo.ServerSettingRepository serverSettings) {
+        this.serverSettings = serverSettings;
+        this.throttle = throttle;
         this.prefs = prefs;
         this.accounts = accounts;
         this.sessions = sessions;
@@ -57,6 +62,10 @@ public class AuthService {
             throw new IllegalArgumentException("The user name must be 4 to 50 characters long and may only contain letters, digits, '_', '-' and '.'.");
         }
         checkPassword(name, password);
+        boolean hasAdmin = accounts.findAll().stream().anyMatch(a -> a.isAdmin() && !a.isNpc());
+        if (hasAdmin && !registrationOpen()) {
+            throw new IllegalArgumentException("This server doesn't take new accounts right now. Ask its admin.");
+        }
         if (accounts.findByUsernameLower(name.toLowerCase()).isPresent()) {
             throw new IllegalArgumentException("The requested user name is already being used!");
         }
@@ -69,13 +78,25 @@ public class AuthService {
             // (worldService only hands over villages that still have no owner)
             worldService.claimLegacyVillages(account);
             // whoever founds the game (first real account) runs it: they get the admin panel
-            if (accounts.findAll().stream().noneMatch(a -> a.isAdmin() && !a.isNpc())) {
+            if (!hasAdmin) {
                 account.setAdmin(true);
                 accounts.save(account);
             }
         }
         return new Login(account, newSession(account));
     }
+
+    // Admin switch "Allow new accounts" (default on). A server without an admin always takes the first one.
+    public boolean registrationOpen() {
+        return serverSettings.findById(REGISTRATION).map(x -> !"false".equals(x.getVal())).orElse(true);
+    }
+
+    @Transactional
+    public void setRegistrationOpen(boolean open) {
+        serverSettings.save(new se.oscarwiklund.twlan2.backend.domain.ServerSetting(REGISTRATION, String.valueOf(open)));
+    }
+
+    private static final String REGISTRATION = "registrationOpen";
 
     private static void checkPassword(String name, String password) {
         if (password == null || password.length() < 4 || password.length() > 50) {
@@ -117,11 +138,25 @@ public class AuthService {
 
     @Transactional
     public Login login(String username, String password) {
+        java.time.Instant now = java.time.Instant.now();
+        long wait = throttle.waitSeconds(username, now);
+        if (wait > 0) throw new AuthException("Too many wrong passwords. Try again in " + wait + " seconds.");
         Optional<Account> found = accounts.findByUsernameLower(username == null ? "" : username.trim().toLowerCase());
         if (found.isEmpty() || password == null || !PasswordHasher.matches(password, found.get().getPasswordHash())) {
+            throttle.failed(username, now);
             throw new AuthException("Wrong user name or password.");
         }
+        throttle.succeeded(username);
         return new Login(found.get(), newSession(found.get()));
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "PT6H", initialDelayString = "PT1M")
+    @Transactional
+    public void dropIdleSessions() {
+        java.time.Instant now = java.time.Instant.now();
+        sessions.startClocks(now);
+        int n = sessions.deleteIdleSince(now.minus(AuthSession.IDLE_LIMIT));
+        if (n > 0) LOG.info("Dropped {} logins unused for {} days", n, AuthSession.IDLE_LIMIT.toDays());
     }
 
     @Transactional
@@ -139,9 +174,25 @@ public class AuthService {
     // tab), H2's lock timeout used to fail the whole request with a 500; now the touch is skipped and retried a request later.
     public Optional<Account> resolve(String token) {
         if (token == null || token.isBlank()) return Optional.empty();
-        Optional<Account> account = sessions.findById(token).flatMap(s -> accounts.findById(s.getAccountId()));
+        java.time.Instant now = java.time.Instant.now();
+        Optional<AuthSession> session = sessions.findById(token);
+        if (session.isPresent() && session.get().expired(now)) {
+            try {
+                touchTx.executeWithoutResult(st -> sessions.deleteById(token));
+            } catch (DataAccessException e) {
+                LOG.debug("expired session not deleted this time: {}", e.getClass().getSimpleName());
+            }
+            return Optional.empty();
+        }
+        session.filter(s -> s.needsTouch(now)).ifPresent(s -> {
+            try {
+                touchTx.executeWithoutResult(st -> sessions.touch(token, now));
+            } catch (DataAccessException e) {
+                LOG.debug("session not refreshed this time: {}", e.getClass().getSimpleName());
+            }
+        });
+        Optional<Account> account = session.flatMap(s -> accounts.findById(s.getAccountId()));
         account.ifPresent(a -> {
-            java.time.Instant now = java.time.Instant.now();
             if (a.getLastLoginAt() == null || a.getLastLoginAt().isBefore(now.minusSeconds(SEEN_EVERY_SECONDS))) {
                 try {
                     touchTx.executeWithoutResult(st -> accounts.touchLastLogin(a.getId(), now));

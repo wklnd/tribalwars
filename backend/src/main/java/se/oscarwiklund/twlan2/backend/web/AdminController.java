@@ -1,6 +1,7 @@
 package se.oscarwiklund.twlan2.backend.web;
 
 import se.oscarwiklund.twlan2.backend.service.AdminService;
+import se.oscarwiklund.twlan2.backend.service.AuthService;
 import se.oscarwiklund.twlan2.backend.service.BackupService;
 import se.oscarwiklund.twlan2.backend.service.TribeService;
 import se.oscarwiklund.twlan2.backend.web.dto.AdminDto.*;
@@ -16,8 +17,10 @@ public class AdminController {
 
     private final AdminService admin;
     private final BackupService backups;
+    private final AuthService auth;
 
-    public AdminController(AdminService admin, BackupService backups) {
+    public AdminController(AdminService admin, BackupService backups, AuthService auth) {
+        this.auth = auth;
         this.admin = admin;
         this.backups = backups;
     }
@@ -45,6 +48,17 @@ public class AdminController {
     public java.util.Map<String, Boolean> cancelRestore() {
         backups.cancelRestore();
         return java.util.Map.of("cancelled", true);
+    }
+
+    public record ServerSettings(boolean registrationOpen) {}
+
+    @GetMapping("/server-settings")
+    public ServerSettings serverSettings() { return new ServerSettings(auth.registrationOpen()); }
+
+    @PutMapping("/server-settings")
+    public ServerSettings saveServerSettings(@RequestBody ServerSettings s) {
+        auth.setRegistrationOpen(s.registrationOpen());
+        return serverSettings();
     }
 
     @GetMapping("/catalog")
