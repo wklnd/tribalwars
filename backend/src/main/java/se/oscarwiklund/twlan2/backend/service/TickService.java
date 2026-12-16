@@ -4,6 +4,8 @@ import se.oscarwiklund.twlan2.backend.live.LiveUpdates;
 import se.oscarwiklund.twlan2.backend.domain.*;
 import se.oscarwiklund.twlan2.backend.repo.*;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,12 +38,15 @@ public class TickService {
 
     private final GameLock gameLock;
 
+    private final HealthMonitor health;
+
     public TickService(LiveUpdates live, BuildQueueItemRepository buildQueueItemRepository, BuildingRepository buildingRepository,
                         TrainQueueItemRepository trainQueueItemRepository, UnitStockRepository unitStockRepository,
                         MovementRepository movementRepository, VillageService villageService,
                         CombatService combatService, GameSettings settings, AchievementService achievements,
                         TrainQueues trainQueues, ResearchService research, TribeService tribes, SupportService support, MarketService market,
-                        ReportService reports, GameLock gameLock) {
+                        ReportService reports, GameLock gameLock, HealthMonitor health) {
+        this.health = health;
         this.gameLock = gameLock;
         this.reports = reports;
         this.live = live;
@@ -65,6 +70,11 @@ public class TickService {
     @Transactional
     public void tick() {
         gameLock.holdForTransaction(); // until this tick has committed
+        long started = System.nanoTime();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) { health.tick("game", (System.nanoTime() - started) / 1_000_000); }
+        });
         Instant now = Instant.now();
         processBuildQueues(now);
         processTrainQueues(now);

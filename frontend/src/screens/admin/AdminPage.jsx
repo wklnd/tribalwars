@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { api } from "../../api";
 import { enterAdminPage } from "./chrome.js";
 import { Icon, Loading, Notice, ToastHost } from "./kit.jsx";
-import { Accounts, CreateWorld, Dashboard } from "./GlobalPages.jsx";
+import { Accounts, CreateWorld, Dashboard, Health } from "./GlobalPages.jsx";
 import { CreateNpcs, DeletePlayer, WorldPlayers, WorldSettings, WorldVillages } from "./WorldPages.jsx";
 import { WorldTribes } from "./TribePages.jsx";
 import { NpcAi } from "./NpcPages.jsx";
@@ -32,6 +32,7 @@ export function parsePath(path) {
   const p = String(path || "").split("/").filter(Boolean);
   if (!p.length) return { page: "dashboard", nav: "" };
   if (p[0] === "players") return { page: "accounts", nav: "players" };
+  if (p[0] === "health") return { page: "health", nav: "health" };
   if (p[0] === "create_world") return { page: "create_world", nav: "create_world" };
   if (p[0] === "w" && p[1]) {
     const id = p[1], base = "w/" + id;
@@ -102,6 +103,7 @@ function crumbs(route, world) {
   const home = ["Dashboard"];
   switch (route.page) {
     case "accounts": return ["Accounts"];
+    case "health": return ["Health"];
     case "create_world": return ["Worlds", "New world"];
     case "dashboard": return home;
     default: {
@@ -201,6 +203,9 @@ export function AdminPage({ account, onExit }) {
       case "accounts":
         content = <Accounts account={account} />;
         break;
+      case "health":
+        content = <Health />;
+        break;
       case "create_world":
         content = <CreateWorld catalog={catalog} reloadWorlds={reloadWorlds} go={go} />;
         break;
@@ -240,6 +245,7 @@ export function AdminPage({ account, onExit }) {
           <div className="nav-t">Overview</div>
           <NavItem to="" active={route.nav === ""} go={go} icon="dashboard">Dashboard</NavItem>
           <NavItem to="players" active={route.nav === "players"} go={go} icon="users">Accounts</NavItem>
+          <NavItem to="health" active={route.nav === "health"} go={go} icon="bolt">Health</NavItem>
           <div className="nav-t">Worlds</div>
           {(worlds ?? []).map((w) => (
             <WorldNav key={w.id} world={w} route={route} go={go} />

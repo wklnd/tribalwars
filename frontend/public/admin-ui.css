@@ -306,6 +306,10 @@
 .adm .chip.barb { background: #f3ece1; color: #7d6238; border-color: #e6d9c2; margin-left: 0; }
 .adm .chip.info { background: var(--accent-soft); color: var(--accent-2); border-color: #d3d7fb; }
 .adm .chip.ok { background: var(--ok-soft); color: var(--ok); }
+.adm .chip.bad { background: var(--bad-soft); color: var(--bad); }
+.adm .chip.warn { background: var(--warn-soft); color: var(--warn); }
+.adm .stat.bad strong { color: var(--bad); }
+.adm .log-msg { white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, monospace; font-size: 12px; }
 .adm .chip.muted { background: var(--sunken); color: var(--ink-3); border-color: var(--line); font-weight: 600; }
 .adm .chip.neutral { background: var(--sunken); color: var(--ink-2); border-color: var(--line); }
 

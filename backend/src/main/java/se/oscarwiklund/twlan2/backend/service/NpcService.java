@@ -79,12 +79,15 @@ public class NpcService {
 
     private final GameLock gameLock;
 
+    private final HealthMonitor health;
+
     public NpcService(AccountRepository accounts, VillageRepository villages, BuildQueueItemRepository buildQueue,
                       TrainQueueItemRepository trainQueue, UnitStockRepository unitStock, VillageService villageService,
                       BuildService buildService, TrainService trainService, MovementRepository movements,
                       MovementService movementService, NobleService nobles, NpcTribeService npcTribes, TribeService tribeService, NpcMarketService npcMarket, NpcLogService npcLog,
                       NpcProfiles npcProfiles, NpcEconomy economy, NpcMilitary military, NpcDefence defence, NpcRhythm rhythm, WorldPoints worldPoints,
-                      NpcOverrunCooldown overrun, NpcHostilityService hostility, PlatformTransactionManager transactionManager, @Value("${game.npc-budget-ms:2500}") long budgetMs, GameLock gameLock) {
+                      NpcOverrunCooldown overrun, NpcHostilityService hostility, PlatformTransactionManager transactionManager, @Value("${game.npc-budget-ms:2500}") long budgetMs, GameLock gameLock, HealthMonitor health) {
+        this.health = health;
         this.gameLock = gameLock;
         this.tx = new TransactionTemplate(transactionManager);
         this.hostility = hostility;
@@ -199,6 +202,7 @@ public class NpcService {
             nsMarket = System.nanoTime() - tm;
         }
         long ms = (System.nanoTime() - started) / 1_000_000;
+        health.tick("npc", ms);
         LOG.debug("NPC rhythm: {} asleep, {} away, {} online; {} villages acted in {} ms", asleep, offline, online, stepped, ms);
         if (ms > 500) {
             LOG.info("NPC tick took {} ms{} ({} villages acted; world view {} ms, economy {} ms, military {} ms, nobles {} ms, tribes {} ms, market {} ms)",

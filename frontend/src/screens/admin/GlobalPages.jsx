@@ -30,6 +30,66 @@ function KV({ rows }) {
   );
 }
 
+// ---- Health -------------------------------------------------------------------------------------------------------
+function TickStat({ label, t }) {
+  if (!t?.samples) return <Stat label={label} value="-" sub="no ticks yet" />;
+  return (
+    <Stat label={label} value={`${fmtInt(t.avgMs)} ms`} tone={t.slow ? "bad" : ""}
+      sub={`avg of last ${t.samples} · last ${fmtInt(t.lastMs)} ms · max ${fmtInt(t.maxMs)} ms · ${t.slow} over ${fmtInt(t.slowMs)} ms`} />
+  );
+}
+
+export function Health() {
+  const { data, error, reload } = useLoad(() => A.health(), []);
+  const toast = useToast();
+  const clear = async () => {
+    try {
+      await A.clearHealthLogs();
+      reload();
+    } catch (err) {
+      toast(err.message, "bad");
+    }
+  };
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!data) return <Loading />;
+  const logs = data.logs ?? [];
+  const errors = logs.filter((l) => l.level === "ERROR").length;
+  return (
+    <>
+      <PageHead title="Health" sub="Tick times and recent warnings since the server started (kept in memory only)."
+        actions={<Btn icon="refresh" onClick={reload}>Refresh</Btn>} />
+      <div className="stats">
+        <TickStat label="Game tick" t={data.gameTick} />
+        <TickStat label="NPC tick" t={data.npcTick} />
+        <Stat label="Memory" value={fmtBytes(data.memoryUsedBytes)} sub={`of ${fmtBytes(data.memoryMaxBytes)} max`} />
+        <Stat label="Errors" value={fmtInt(errors)} sub={plural(logs.length - errors, "warning")} tone={errors ? "bad" : ""} />
+      </div>
+      <Card title="Recent warnings and errors" sub={`Newest first, last ${logs.length}.`} flush
+        actions={logs.length ? <Btn size="sm" icon="trash" onClick={clear}>Clear</Btn> : null}>
+        {logs.length ? (
+          <table className="tbl">
+            <thead>
+              <tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr>
+            </thead>
+            <tbody>
+              {logs.map((l, i) => (
+                <tr key={i}>
+                  <td style={{ whiteSpace: "nowrap" }}>{fmtDate(l.at)}</td>
+                  <td><Chip tone={l.level === "ERROR" ? "bad" : "warn"}>{l.level}</Chip></td>
+                  <td>{l.logger}</td>
+                  <td className="log-msg">{l.message}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <Empty title="Nothing logged">No warnings or errors since the server started.</Empty>
+        )}
+      </Card>
+    </>
+  );
+}
+
 // ---- Dashboard ------------------------------------------------------------------------------------------------
 export function Dashboard({ worlds, go }) {
   const { data, error, reload } = useLoad(() => A.dashboard(), []);
