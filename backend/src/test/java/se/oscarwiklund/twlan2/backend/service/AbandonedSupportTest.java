@@ -1,5 +1,6 @@
 package se.oscarwiklund.twlan2.backend.service;
 
+import se.oscarwiklund.twlan2.backend.domain.ServerUptime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +31,7 @@ class AbandonedSupportTest {
     @Autowired StationedTroopsRepository stationed;
     @Autowired MovementRepository movements;
     @Autowired AbandonmentService abandonment;
+    @Autowired se.oscarwiklund.twlan2.backend.repo.ServerUptimeRepository uptime;
     @Autowired AdminService admin;
     @Autowired StationedOrphanMigration migration;
 
@@ -53,6 +55,7 @@ class AbandonedSupportTest {
         friend = account("friend", Instant.now());
         goneVillage = worlds.joinWorld(world, gone);
         friendVillage = worlds.joinWorld(world, friend);
+        uptime.save(ServerUptime.ran(Instant.now().minus(30, java.time.temporal.ChronoUnit.DAYS), Instant.now())); // the server was up all along
         support.station(goneVillage, friendVillage, Map.of(UnitType.SPEAR, 100)); // its army abroad
         support.station(friendVillage, goneVillage, Map.of(UnitType.SWORD, 20));  // a guest in it
     }

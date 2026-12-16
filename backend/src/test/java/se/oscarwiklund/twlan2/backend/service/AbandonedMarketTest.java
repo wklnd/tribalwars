@@ -1,5 +1,6 @@
 package se.oscarwiklund.twlan2.backend.service;
 
+import se.oscarwiklund.twlan2.backend.domain.ServerUptime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,6 +26,7 @@ class AbandonedMarketTest {
     @Autowired VillageRepository villages;
     @Autowired MarketOfferRepository offers;
     @Autowired AbandonmentService abandonment;
+    @Autowired se.oscarwiklund.twlan2.backend.repo.ServerUptimeRepository uptime;
 
     @Test
     void anAbandonedVillagesOffersAreGone() {
@@ -49,6 +51,7 @@ class AbandonedMarketTest {
         o.setExpiresAt(Instant.now().plus(1, ChronoUnit.DAYS));
         offers.save(o);
 
+        uptime.save(ServerUptime.ran(Instant.now().minus(30, java.time.temporal.ChronoUnit.DAYS), Instant.now())); // the server was up all along
         abandonment.sweep();
 
         assertEquals(OwnerType.BARBARIAN, villages.findById(v.getId()).orElseThrow().getOwnerType());

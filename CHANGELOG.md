@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Players no longer lose their villages as abandoned because the server was switched off for a while.
 - Admin panel: new Health page with tick times, memory and recent server warnings and errors.
 
 ## 2026-12-15
