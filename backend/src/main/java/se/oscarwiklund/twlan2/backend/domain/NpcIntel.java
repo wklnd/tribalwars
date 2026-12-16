@@ -20,8 +20,6 @@ public class NpcIntel {
     private Long targetVillageId;
     // When the picture below was taken; null: nothing known about the garrison.
     private Instant seenAt;
-    // SCOUT, BATTLE or GUESS
-    private String source = "GUESS";
     // The garrison as "SPEAR:12,AXE:3"; null = unknown; "" = seen empty.
     @Column(length = 300)
     private String troops;
@@ -29,7 +27,6 @@ public class NpcIntel {
     private Integer wood;
     private Integer clay;
     private Integer iron;
-    private Instant lastAttackAt;
     // WON or LOST
     private String lastResult;
     private int lastLoot;
@@ -56,8 +53,6 @@ public class NpcIntel {
     public void setTargetVillageId(Long targetVillageId) { this.targetVillageId = targetVillageId; }
     public Instant getSeenAt() { return seenAt; }
     public void setSeenAt(Instant seenAt) { this.seenAt = seenAt; }
-    public String getSource() { return source; }
-    public void setSource(String source) { this.source = source; }
     public String getTroops() { return troops; }
     public void setTroops(String troops) { this.troops = troops; }
     public Integer getWall() { return wall; }
@@ -68,8 +63,6 @@ public class NpcIntel {
     public void setClay(Integer clay) { this.clay = clay; }
     public Integer getIron() { return iron; }
     public void setIron(Integer iron) { this.iron = iron; }
-    public Instant getLastAttackAt() { return lastAttackAt; }
-    public void setLastAttackAt(Instant lastAttackAt) { this.lastAttackAt = lastAttackAt; }
     public String getLastResult() { return lastResult; }
     public void setLastResult(String lastResult) { this.lastResult = lastResult; }
     public int getLastLoot() { return lastLoot; }

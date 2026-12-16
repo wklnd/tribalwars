@@ -103,7 +103,6 @@ public class NpcIntelService {
     public void spy(World world, Account npc, Village target, int level, Map<UnitType, Integer> homeTroops, Integer wall,
                     double wood, double clay, double iron, int scoutsSent) {
         NpcIntel i = row(world, npc, target);
-        i.setSource("SCOUT");
         i.setSeenAt(Instant.now());
         if (level >= 1) { i.setWood((int) wood); i.setClay((int) clay); i.setIron((int) iron); }
         if (level >= 2 && wall != null) i.setWall(wall);
@@ -191,12 +190,10 @@ public class NpcIntelService {
     public void battle(World world, Account npc, Village target, boolean won, int wallAfter, int loot) {
         NpcIntel i = row(world, npc, target);
         Instant now = Instant.now();
-        i.setLastAttackAt(now);
         i.setRaids(i.getRaids() + 1);
         i.setSavingPower(null); // it attacked: no longer saving up
         i.setSavingSince(null);
         if (won) {
-            i.setSource("BATTLE");
             i.setSeenAt(now);
             i.setTroops("");
             i.setWall(wallAfter);
