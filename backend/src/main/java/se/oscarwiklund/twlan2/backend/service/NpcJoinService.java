@@ -2,7 +2,9 @@ package se.oscarwiklund.twlan2.backend.service;
 
 import se.oscarwiklund.twlan2.backend.domain.Account;
 import se.oscarwiklund.twlan2.backend.domain.World;
+import se.oscarwiklund.twlan2.backend.domain.OwnerType;
 import se.oscarwiklund.twlan2.backend.repo.AccountRepository;
+import se.oscarwiklund.twlan2.backend.repo.VillageRepository;
 import se.oscarwiklund.twlan2.backend.repo.WorldRepository;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcNames;
 import se.oscarwiklund.twlan2.backend.service.npc.NpcProfiles;
@@ -24,8 +26,9 @@ import java.util.Random;
 public class NpcJoinService {
 
     private static final double DECAY_DAYS = 10;
-    private static final double BASE_CHANCE_PER_SWEEP = 0.6;
+    private static final double BASE_CHANCE_PER_SWEEP = 0.12; // per minute (0.6 per 5 minutes before the sweep ran every minute)
     private static final double CLOSES_AFTER_DAYS = 60;
+    private static final int START_PER_SWEEP = 5;
 
     private final WorldRepository worlds;
     private final AccountRepository accounts;
@@ -35,7 +38,11 @@ public class NpcJoinService {
 
     private final GameLock gameLock;
 
-    public NpcJoinService(WorldRepository worlds, AccountRepository accounts, WorldService worldService, NpcProfiles npcProfiles, GameLock gameLock) {
+    private final VillageRepository villages;
+
+    public NpcJoinService(WorldRepository worlds, AccountRepository accounts, WorldService worldService, NpcProfiles npcProfiles, GameLock gameLock,
+                          VillageRepository villages) {
+        this.villages = villages;
         this.gameLock = gameLock;
         this.worlds = worlds;
         this.accounts = accounts;
@@ -43,13 +50,22 @@ public class NpcJoinService {
         this.npcProfiles = npcProfiles;
     }
 
-    @Scheduled(fixedDelayString = "${game.npc-join-sweep-ms:300000}", initialDelay = 60000)
+    @Scheduled(fixedDelayString = "${game.npc-join-sweep-ms:60000}", initialDelayString = "${game.npc-join-initial-ms:30000}")
     @Transactional
     public void sweep() {
         gameLock.holdForTransaction(); // until this sweep has committed
         for (World world : worlds.findAll()) {
             double ageDays = ageDays(world);
             if (ageDays >= CLOSES_AFTER_DAYS) continue; // the world has closed to newcomers
+            int missing = (int) WorldSettings.number(world, "npcStartCount") - npcCount(world);
+            if (missing > 0) { // a new world is filled up to its starting population first
+                try {
+                    for (int i = 0; i < Math.min(missing, START_PER_SWEEP); i++) join(world);
+                } catch (IllegalArgumentException noRoom) {
+                    // the map is full near the centre
+                }
+                continue;
+            }
             double chance = BASE_CHANCE_PER_SWEEP * Math.exp(-ageDays / DECAY_DAYS);
             if (rnd.nextDouble() >= chance) continue;
             try {
@@ -58,6 +74,12 @@ public class NpcJoinService {
                 // the map is full near the centre; try again next sweep
             }
         }
+    }
+
+    private int npcCount(World world) {
+        return (int) villages.findByWorldAndOwnerType(world, OwnerType.PLAYER).stream()
+                .filter(v -> v.getOwner() != null && v.getOwner().isNpc())
+                .map(v -> v.getOwner().getId()).distinct().count();
     }
 
     private double ageDays(World world) {
