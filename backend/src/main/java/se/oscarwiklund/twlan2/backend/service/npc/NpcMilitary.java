@@ -327,12 +327,12 @@ public class NpcMilitary {
         if (!warStrikes.isEmpty() || !warScouts.isEmpty() || !assaults.isEmpty()) {
             saving.remove(v.getId());
             if (!warStrikes.isEmpty()) {
-                sendStrike(v, me, rnd.nextDouble() < skill ? Collections.max(warStrikes, Comparator.comparingDouble(Strike::score)) : weighted(warStrikes, rnd), view);
+                sendStrike(v, me, rnd.nextDouble() < skill ? Collections.max(warStrikes, Comparator.comparingDouble(Strike::score)) : weighted(warStrikes, rnd), view, aim(archetype, skill));
             } else if (!warScouts.isEmpty()) {
                 Scouting s = warScouts.get(pickIndex(warScouts.stream().map(x -> x.c().weight()).toList(), rnd));
                 sendScouts(v, me, s.c().target(), s.scouts(), view);
             } else {
-                sendStrike(v, me, rnd.nextDouble() < skill ? Collections.max(assaults, Comparator.comparingDouble(Strike::score)) : weighted(assaults, rnd), view);
+                sendStrike(v, me, rnd.nextDouble() < skill ? Collections.max(assaults, Comparator.comparingDouble(Strike::score)) : weighted(assaults, rnd), view, aim(archetype, skill));
             }
             return;
         }
@@ -364,7 +364,7 @@ public class NpcMilitary {
         if (!ordinary || !act) return;
         if (!strikes.isEmpty()) {
             Strike s = rnd.nextDouble() < skill ? Collections.max(strikes, Comparator.comparingDouble(Strike::score)) : weighted(strikes, rnd);
-            sendStrike(v, me, s, view);
+            sendStrike(v, me, s, view, aim(archetype, skill));
         } else if (!toScout.isEmpty()) {
             Candidate c = toScout.get(pickIndex(toScout.stream().map(Candidate::weight).toList(), rnd));
             // enough scouts to beat the ones it expects at home (what an old report showed, else a guess for NPCs)
@@ -489,11 +489,18 @@ public class NpcMilitary {
         }
     }
 
-    private void sendStrike(Village v, Account me, Strike s, WorldView view) {
+    // Where a skilled NPC's catapults go: conquerors and turtles break the wall, the others the barracks; null = at random.
+    static BuildingType aim(NpcArchetype archetype, double skill) {
+        if (skill < 0.3) return null;
+        return archetype == NpcArchetype.CONQUEROR || archetype == NpcArchetype.TURTLE ? BuildingType.WALL : BuildingType.BARRACKS;
+    }
+
+    private void sendStrike(Village v, Account me, Strike s, WorldView view, BuildingType aim) {
         Candidate c = s.c();
         Map<UnitType, Integer> send = new EnumMap<>(s.plan().send());
         try {
-            Movement m = movementService.sendAttack(v, c.target(), send);
+            boolean catapults = send.getOrDefault(UnitType.CATAPULT, 0) > 0 && c.target().getOwner() != null;
+            Movement m = catapults ? movementService.sendAttack(v, c.target(), send, aim) : movementService.sendAttack(v, c.target(), send);
             view.added(m);
             if (c.target().getOwner() != null && !c.target().getOwner().isNpc()) pace.record(c.target().getOwner().getId(), m.getArrivesAt());
             int units = send.values().stream().mapToInt(Integer::intValue).sum();

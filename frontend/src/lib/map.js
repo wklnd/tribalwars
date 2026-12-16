@@ -339,8 +339,9 @@ const OTHER_ORDER = ["mp_info", "mp_lock", "mp_profile", "mp_msg", "mp_fav", "mp
 const OWN_ORDER = ["mp_info", "mp_recruit", "mp_profile", "mp_overview", "mp_fav", "mp_res", "mp_att", "mp_farm_a", "mp_farm_b"];
 
 /** Buttons (id -> offset from the village centre) TWMap.context.spawn would show for a village.
- *  Page config of the original: premium menu on, no tribe (no claims), igm + send troops enabled; farm buttons only when a template is set. */
-export function contextButtons(village, homeId, favorites, farm = null) {
+ *  Page config of the original: premium menu on, igm + send troops enabled; farm buttons only when a template is set.
+ *  claim: undefined = claims not loaded (no button), null = unclaimed, {mine} = claimed by the player or a tribe-mate. */
+export function contextButtons(village, homeId, favorites, farm = null, claim = undefined) {
   const order = village.owner === 1 ? OWN_ORDER : OTHER_ORDER; // owner 1 = the (only) player
   // farm = { a, b, npc }: which farm templates are set, and whether computer players' villages are farm targets too.
   // The original shows A/B on abandoned villages only (in the profile/message slots); for a computer player's village
@@ -356,7 +357,10 @@ export function contextButtons(village, homeId, favorites, farm = null) {
       return;
     }
     if (npcTarget && farm.b && v === "mp_msg") return;
-    if (v === "mp_lock") return;
+    if (v === "mp_lock") {
+      if (claim === undefined || (npcTarget && farm?.a) || (claim && !claim.mine)) return;
+      if (claim?.mine) v = "mp_unlock";
+    }
     if (homeId === village.id && (v === "mp_res" || v === "mp_att")) return;
     if (!village.points && (v === "mp_fav" || v === "mp_lock")) return;
     if (v === "mp_fav" && favorites.has(village.id)) v = "mp_unfav";

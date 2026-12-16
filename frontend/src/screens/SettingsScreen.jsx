@@ -6,6 +6,7 @@ import { ModeMenu } from "../lib/ui";
 import { BlockedSenders } from "./MailScreen";
 import { hashOf } from "../lib/nav";
 import { PREFS, getPref, setPref } from "../lib/prefs";
+import { QUICKBAR_PRESETS, saveQuickbar, useQuickbar } from "../lib/quickbar";
 
 export const ISSUES_URL = "https://github.com/wklnd/tribalwars/issues";
 
@@ -16,6 +17,7 @@ const MODES = [
   ["vacation", "Vacation mode"],
   ["delete", "Delete account"],
   ["block", "Block player"],
+  ["quickbar", "Edit quick bar"],
 ];
 
 function ProfileForm({ go }) {
@@ -120,6 +122,62 @@ function PrefsForm() {
         ))}
       </tbody>
     </table>
+  );
+}
+
+function QuickbarForm() {
+  const items = useQuickbar();
+  const [pick, setPick] = useState(QUICKBAR_PRESETS[0][1]);
+  const save = saveQuickbar;
+  const move = (i, d) => {
+    const next = [...items];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    save(next);
+  };
+  const add = (e) => {
+    e.preventDefault();
+    const p = QUICKBAR_PRESETS.find(([, screen]) => screen === pick);
+    if (p && items.length < 20) save([...items, { name: p[0], screen: p[1], icon: p[2] }]);
+  };
+  return (
+    <>
+      <table className="vis" width="100%">
+        <tbody>
+          <tr>
+            <th>Entry</th>
+            <th colSpan="3" />
+          </tr>
+          {items.map((q, i) => (
+            <tr key={i}>
+              <td>{q.icon && <img src={`/graphic/buildings/${q.icon}.png`} className="middle" alt="" />} {q.name}</td>
+              <td>{i > 0 && <a href="#" onClick={(e) => { e.preventDefault(); move(i, -1); }}>▲</a>}</td>
+              <td>{i < items.length - 1 && <a href="#" onClick={(e) => { e.preventDefault(); move(i, 1); }}>▼</a>}</td>
+              <td><a href="#" onClick={(e) => { e.preventDefault(); save(items.filter((_, j) => j !== i)); }}>» Delete</a></td>
+            </tr>
+          ))}
+          {items.length === 0 && (
+            <tr>
+              <td colSpan="4">The quick bar is empty, so it is hidden.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <form onSubmit={add}>
+        <table className="vis">
+          <tbody>
+            <tr>
+              <th>Add entry:</th>
+              <td>
+                <select value={pick} onChange={(e) => setPick(e.target.value)}>
+                  {QUICKBAR_PRESETS.map(([name, screen]) => <option key={screen} value={screen}>{name}</option>)}
+                </select>
+              </td>
+              <td><input className="btn" type="submit" value="Add" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </form>
+    </>
   );
 }
 
@@ -267,6 +325,8 @@ export function SettingsScreen({ mode, go, onPasswordChanged, onDeleted }) {
                 <PrefsForm />
               ) : current === "change_passwd" ? (
                 <PasswordForm onChanged={onPasswordChanged} />
+              ) : current === "quickbar" ? (
+                <QuickbarForm />
               ) : current === "vacation" ? (
                 <VacationForm />
               ) : (

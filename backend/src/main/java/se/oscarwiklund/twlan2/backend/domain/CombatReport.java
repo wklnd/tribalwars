@@ -121,4 +121,28 @@ public class CombatReport {
 
     public boolean isConquered() { return Boolean.TRUE.equals(conquered); }
     public void setConquered(boolean conquered) { this.conquered = conquered; }
+
+    // The same report for another account (forwarding).
+    public CombatReport copyFor(Long otherAccountId) {
+        CombatReport c = new CombatReport();
+        c.worldId = worldId;
+        c.accountId = otherAccountId;
+        c.attackerVillageName = attackerVillageName;
+        c.defenderVillageName = defenderVillageName;
+        c.outcome = outcome;
+        c.attackerLosses.putAll(attackerLosses);
+        c.defenderLosses.putAll(defenderLosses);
+        c.lootWood = lootWood;
+        c.lootClay = lootClay;
+        c.lootIron = lootIron;
+        c.occurredAt = occurredAt;
+        c.loyaltyFrom = loyaltyFrom;
+        c.loyaltyTo = loyaltyTo;
+        c.conquered = conquered;
+        c.defenderView = defenderView;
+        c.attackerPlayer = attackerPlayer;
+        c.defenderPlayer = defenderPlayer;
+        c.detail.putAll(detail);
+        return c;
+    }
 }

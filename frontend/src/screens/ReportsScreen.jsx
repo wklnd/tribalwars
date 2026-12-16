@@ -1,7 +1,8 @@
 // screen=report — mirrors templates/twlan/controllers/game/report/{index,overview,view_attack}.php.
-// The tabs attacks, Defenses, support, trade and other filter the list; the rest still show all reports.
+// Every tab filters the list; "Ordner" manages the player's folders. Titles, folders, public links and forwarded
+// reports come from /api/reports/state (ReportMetaContext).
 // Single reports: hash "report:all:<id>"  (original: mode=all&view=<id>).
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "../api";
 import { PLAYER_NAME } from "../lib/data";
 import { buildingTypeName } from "../lib/buildings";
@@ -60,8 +61,62 @@ const saveSet = (key, set) => {
 // the player who attacked (reports written before players were named are the viewer's own attacks)
 const attackerName = (r) => r.attackerPlayer ?? PLAYER_NAME;
 
-// tabs that filter the list (the others show every report)
-const FILTERING_MODES = ["attack", "defense", "support", "trade", "other"];
+// tabs with their own list or page ("all" shows everything)
+const FILTERING_MODES = ["attack", "defense", "support", "trade", "other", "forwarded", "public", "filter", "groups"];
+
+// {meta: server report state, act: (fn) => runs an api call that returns the new state}; null on a public report
+const ReportMetaContext = createContext(null);
+
+// The original's quickedit: the label, a rename icon, and an input in its place while editing.
+function ReportTitle({ r, label }) {
+  const ctx = useContext(ReportMetaContext);
+  const [editing, setEditing] = useState(null);
+  if (editing != null) {
+    const save = (e) => {
+      e.preventDefault();
+      ctx.act(() => api.renameReport(r.id, editing)).then(() => setEditing(null));
+    };
+    return (
+      <span className="quickedit" data-id={r.id}>
+        <span className="quickedit-edit">
+          <input type="text" value={editing} maxLength={80} autoFocus onChange={(e) => setEditing(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(e); if (e.key === "Escape") setEditing(null); }} />{" "}
+          <input type="button" className="btn" value="OK" onClick={save} />
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span className="quickedit" data-id={r.id}>
+      <span className="quickedit-content">
+        {label}
+        {ctx && <> <a className="rename-icon" href="#" title="rename" onClick={(e) => { e.preventDefault(); setEditing(r.title ?? ""); }} /></>}
+      </span>
+    </span>
+  );
+}
+
+// Rows under "Time" in a report view: who forwarded it, and its public link.
+function ReportMetaRows({ r }) {
+  const ctx = useContext(ReportMetaContext);
+  const from = ctx?.meta?.forwardedFrom?.[r.id];
+  const token = ctx?.meta?.publicTokens?.[r.id];
+  return (
+    <>
+      {from && (
+        <tr>
+          <td>Forwarded by</td>
+          <td>{from}</td>
+        </tr>
+      )}
+      {token && (
+        <tr>
+          <td>Public link</td>
+          <td><input type="text" readOnly size={40} value={`${location.origin}${location.pathname}#report_public:${token}`} onFocus={(e) => e.target.select()} /></td>
+        </tr>
+      )}
+    </>
+  );
+}
 // Reports name both players since they were added; only older ones (no attacker name either) fall back to the
 // village's current owner. Otherwise a missing defender means barbarians, even if the village changed hands since.
 function defenderOf(r, to) {
@@ -69,8 +124,10 @@ function defenderOf(r, to) {
   return r.attackerPlayer == null && to?.ownerType === "PLAYER" ? to.ownerName : null;
 }
 
-function inMode(r, mode) {
+function inMode(r, mode, meta) {
   switch (mode) {
+    case "forwarded": return !!meta?.forwardedFrom?.[r.id];
+    case "public": return !!meta?.publicTokens?.[r.id];
     case "attack": return isBattle(r) && !r.defenderView;
     case "defense": return isBattle(r) && !!r.defenderView;
     case "support": return r.kind === "SUPPORT";
@@ -174,7 +231,18 @@ function DotFilter({ hidden, onToggle }) {
   );
 }
 
-function ReportList({ reports: all, mode, villages, go, readIds, onDelete }) {
+function ReportList({ reports: everything, mode, villages, go, readIds, onDelete }) {
+  const { meta, act } = useContext(ReportMetaContext);
+  const folders = meta?.folders ?? [];
+  const [folder, setFolder] = useState(null);
+  const [search, setSearch] = useState("");
+  const [forwardTo, setForwardTo] = useState(null);
+  const [moveTo, setMoveTo] = useState("");
+  const subjectOf = (r) => r.title ?? reportSubject(r, reportVillage(r, "attacker", villages).label, reportVillage(r, "defender", villages).label);
+  const q = search.trim().toLowerCase();
+  const all = everything
+    .filter((r) => folder == null || meta?.folderOf?.[r.id] === folder)
+    .filter((r) => mode !== "filter" || !q || [subjectOf(r), r.attackerPlayer, r.defenderPlayer].some((x) => (x ?? "").toLowerCase().includes(q)));
   const [hidden, setHidden] = useState(() => loadSet(LS_HIDDEN_DOTS));
   const toggleDot = (color) => {
     const next = new Set(hidden);
@@ -192,25 +260,36 @@ function ReportList({ reports: all, mode, villages, go, readIds, onDelete }) {
   const shownPage = Math.min(page, pages - 1);
   const reports = matching.slice(shownPage * size, (shownPage + 1) * size);
   const allSelected = reports.length > 0 && reports.every((r) => sel[r.id]);
+  const picked = () => reports.filter((r) => sel[r.id]).map((r) => r.id);
   return (
     <>
-      <table className="vis" width="100%" style={{ display: "none" }}>
-        {/* TODO Implementation */}
+      <table className="vis" width="100%">
         <tbody>
           <tr>
-            <td style={{ width: 40, textAlign: "center" }}>
-              <a href="#" onClick={(e) => e.preventDefault()}>[Alle]</a>{" "}
-            </td>
-            <td align="center" colSpan="2">
-              <strong>&gt;New reports&lt; </strong>{" "}
-              <a href="#" onClick={(e) => e.preventDefault()}>[Archiv]</a>{" "}
+            <td align="center">
+              {folder == null ? <strong>&gt;All&lt;</strong> : <a href="#" onClick={(e) => { e.preventDefault(); setFolder(null); setPage(0); }}>[All]</a>}{" "}
+              {folders.map((f) => (
+                <span key={f.id}>
+                  {folder === f.id ? <strong>&gt;{f.name}&lt;</strong> : <a href="#" onClick={(e) => { e.preventDefault(); setFolder(f.id); setPage(0); }}>[{f.name}]</a>}{" "}
+                </span>
+              ))}
             </td>
             <td width="140">
-              <a href="#" onClick={(e) => e.preventDefault()}>» Ordner erstelle</a>
+              <a href={hashOf("report:groups")} onClick={(e) => go(e, "report:groups")}>» Create folder</a>
             </td>
           </tr>
         </tbody>
       </table>
+      {mode === "filter" && (
+        <table className="vis" style={{ marginBottom: 4 }}>
+          <tbody>
+            <tr>
+              <td>Subject or player:</td>
+              <td><input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} /></td>
+            </tr>
+          </tbody>
+        </table>
+      )}
 
       <DotFilter hidden={hidden} onToggle={toggleDot} />
       <form
@@ -246,17 +325,17 @@ function ReportList({ reports: all, mode, villages, go, readIds, onDelete }) {
                       <img src={reportIcon(r)} className="" />
                     </div>
                     <img src={`/graphic/dots/${dotColor(r)}.png`} className="" />{" "}
-                    <span className="quickedit" data-id={r.id}>
-                      <span className="quickedit-content">
-                        <a href={hashOf(`report:${mode}:${r.id}`)} onClick={(e) => go(e, `report:${mode}:${r.id}`)}>
-                          <span className="quickedit-label">
-                            {reportSubject(r, fromName, toName)}
-                          </span>
-                        </a>
-                        {!readIds.has(r.id) && "(new)"}{" "}
-                        <a className="rename-icon" href="#" title="rename" onClick={(e) => e.preventDefault()} />
-                      </span>
-                    </span>
+                    <ReportTitle
+                      r={r}
+                      label={
+                        <>
+                          <a href={hashOf(`report:${mode}:${r.id}`)} onClick={(e) => go(e, `report:${mode}:${r.id}`)}>
+                            <span className="quickedit-label">{r.title ?? reportSubject(r, fromName, toName)}</span>
+                          </a>
+                          {!readIds.has(r.id) && "(new)"}
+                        </>
+                      }
+                    />
                   </td>
                   <td className="nowrap">{fmtOnTime(r.occurredAt)}</td>
                 </tr>
@@ -315,15 +394,27 @@ function ReportList({ reports: all, mode, villages, go, readIds, onDelete }) {
                 <input type="hidden" value="0" name="from" readOnly />
                 <input type="hidden" value={String(reports.length)} name="num_reports" readOnly />
                 <input type="hidden" value="0" name="current_group_id" readOnly />
-                <input className="btn btn-cancel" type="submit" value="Delete" name="del" />
-                <input style={{ display: "none" }} className="btn" type="submit" value="Publish" name="forward" />
-                <input style={{ display: "none" }} className="btn" type="submit" value="Weiterleiten" name="real_forward" />
+                <input className="btn btn-cancel" type="submit" value="Delete" name="del" />{" "}
+                <input className="btn" type="button" value={mode === "public" ? "Unpublish" : "Publish"} name="forward"
+                  onClick={() => { const ids = picked(); if (ids.length) act(() => api.publishReports(ids, mode !== "public")).then(() => setSel({})); }} />{" "}
+                <input className="btn" type="button" value="Forward" name="real_forward" onClick={() => setForwardTo(forwardTo == null ? "" : null)} />
+                {forwardTo != null && (
+                  <>
+                    {" "}to <input type="text" size={14} value={forwardTo} placeholder="player" onChange={(e) => setForwardTo(e.target.value)} />{" "}
+                    <input className="btn" type="button" value="OK" onClick={() => {
+                      const ids = picked();
+                      if (ids.length && forwardTo.trim()) act(() => api.forwardReports(ids, forwardTo.trim()).then(() => api.reportState()), `Forwarded to ${forwardTo.trim()}.`).then((ok) => { if (ok) { setSel({}); setForwardTo(null); } });
+                    }} />
+                  </>
+                )}
               </td>
-              <td style={{ display: "none" }}>
-                <select name="group_id">
-                  <option value="127">Archiv</option>
-                </select>
-                <input className="btn" type="submit" value="Verschieben" name="arch" />
+              <td>
+                <select name="group_id" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
+                  <option value="">No folder</option>
+                  {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>{" "}
+                <input className="btn" type="button" value="Move" name="arch"
+                  onClick={() => { const ids = picked(); if (ids.length) act(() => api.moveReports(ids, moveTo === "" ? null : Number(moveTo))).then(() => setSel({})); }} />
               </td>
             </tr>
           </tbody>
@@ -552,20 +643,21 @@ function OtherReportView({ report: r, reports, mode, villages, go, popup, onDele
       <tbody>
         <tr>
           <td className="nopad">
-            <ReportActions r={r} reports={reports} mode={mode} go={go} onDelete={onDelete} />
+            {onDelete && <ReportActions r={r} reports={reports} mode={mode} go={go} onDelete={onDelete} />}
             <table className="vis" width="100%">
               <tbody>
                 <tr>
                   <th width="140">Subject</th>
                   <th>
                     <img src={`/graphic/dots/${dotColor(r)}.png`} alt="" />{" "}
-                    <img src={reportIcon(r)} alt="" /> {reportSubject(r, from.label, to.label)}
+                    <img src={reportIcon(r)} alt="" /> <ReportTitle r={r} label={r.title ?? reportSubject(r, from.label, to.label)} />
                   </th>
                 </tr>
                 <tr>
                   <td>Time</td>
                   <td>{fmtOnTime(r.occurredAt)}</td>
                 </tr>
+                <ReportMetaRows r={r} />
                 <tr>
                   <td colSpan="2" valign="top" style={{ border: "solid 1px black", padding: 4 }}>
                     <table width="100%" style={{ border: "1px solid #DED3B9" }}>
@@ -661,7 +753,7 @@ function ReportView({ report: r, reports, mode, villages, go, popup, onDelete, o
   const loot = { wood: haul.wood, stone: haul.clay, iron: haul.iron };
   const used = haul.total;
   const max = r.lootCapacity ?? used;
-  const subject = `${attackerName(r)} (${fromName}) ${battleVerb(r)} ${toName}`;
+  const subject = r.title ?? `${attackerName(r)} (${fromName}) ${battleVerb(r)} ${toName}`;
   // the battle as it was fought (luck, morale, night bonus, wall), so the simulator gives the report's result;
   // the defenders only when the report shows them
   const toSim = (e, att, def, wall) => {
@@ -695,6 +787,7 @@ function ReportView({ report: r, reports, mode, villages, go, popup, onDelete, o
         <tbody>
           <tr>
             <td className="nopad">
+              {onDelete && (
               <table align="center" className="vis" width="100%" style={{ marginTop: -2 }}>
                 <tbody>
                   <tr>
@@ -749,6 +842,7 @@ function ReportView({ report: r, reports, mode, villages, go, popup, onDelete, o
                   </tr>
                 </tbody>
               </table>
+              )}
 
               <table className="vis">
                 <tbody>
@@ -756,18 +850,14 @@ function ReportView({ report: r, reports, mode, villages, go, popup, onDelete, o
                     <th width="140">Subject</th>
                     <th width="400">
                       <img src={`/graphic/dots/${dotColor(r)}.png`} className="" />{" "}
-                      <span className="quickedit" data-id={r.id}>
-                        <span className="quickedit-content">
-                          <span className="quickedit-label">{subject}</span>
-                          <a className="rename-icon" href="#" title="rename" onClick={(e) => e.preventDefault()} />
-                        </span>
-                      </span>
+                      <ReportTitle r={r} label={<span className="quickedit-label">{subject}</span>} />
                     </th>
                   </tr>
                   <tr>
                     <td>Time</td>
                     <td>{fmtOnTime(r.occurredAt)}</td>
                   </tr>
+                  <ReportMetaRows r={r} />
                   <tr>
                     <td colSpan="2" valign="top" height="160" style={{ border: "solid 1px black", padding: 4 }}>
                       <h3>{`${winner} has won`}</h3>
@@ -993,13 +1083,17 @@ export function ReportsScreen({ reports = [], mode = "all", go, onReportsChanged
   const popup = useUnitPopup();
   const [deleted, setDeleted] = useState(() => loadSet(LS_DELETED));
   const [readIds, setReadIds] = useState(() => loadSet(LS_READ));
+  const [meta, setMeta] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [, force] = useState(0);
 
   // "report:<mode>:<id>" -> single report view (original: &mode=all&view=<id>)
   const parts = hashParts();
   const viewId = parts[0] === "report" && parts[2] ? Number(parts[2]) : null;
   // "attacks" / "Defenses" split the battles by the side the viewer was on; "support" / "trade" by kind
-  const visible = reports.filter((r) => !deleted.has(r.id) && inMode(r, mode));
+  const visible = reports
+    .filter((r) => !deleted.has(r.id) && inMode(r, mode, meta))
+    .map((r) => (meta?.titles?.[r.id] ? { ...r, title: meta.titles[r.id] } : r));
   const viewed = viewId != null ? visible.find((r) => r.id === viewId) : null;
 
   // opened reports are kept on the server; marks from before that (this browser only) are uploaded once
@@ -1009,6 +1103,7 @@ export function ReportsScreen({ reports = [], mode = "all", go, onReportsChanged
       .reportState()
       .then((st) => {
         if (!live) return;
+        setMeta(st);
         const server = new Set(st.read ?? []);
         const local = [...loadSet(LS_READ)].filter((id) => !server.has(id) && reports.some((r) => r.id === id));
         if (local.length) api.markReportsRead(local.slice(0, 1000)).catch(() => {});
@@ -1031,6 +1126,19 @@ export function ReportsScreen({ reports = [], mode = "all", go, onReportsChanged
   }, [viewed, readIds]);
 
   const [deleteError, setDeleteError] = useState(null);
+  // runs a call that answers with the new report state; false when the server refused
+  const act = async (fn, done = null) => {
+    setDeleteError(null);
+    setNotice(null);
+    try {
+      setMeta(await fn());
+      if (done) setNotice(done);
+      return true;
+    } catch (err) {
+      setDeleteError(err?.message ?? "That did not work.");
+      return false;
+    }
+  };
   // hidden at once, deleted on the server, then the list is fetched again; shown again if the server refused
   const onDelete = (ids) => {
     setDeleteError(null);
@@ -1070,7 +1178,9 @@ export function ReportsScreen({ reports = [], mode = "all", go, onReportsChanged
     <>
       <h2>Reports</h2>
       {deleteError && <div className="error_box">{deleteError}</div>}
+      {notice && <div className="info_box">{notice}</div>}
 
+      <ReportMetaContext.Provider value={{ meta, act }}>
       <table className="no_spacing" width="100%">
         <tbody>
           <tr>
@@ -1090,7 +1200,9 @@ export function ReportsScreen({ reports = [], mode = "all", go, onReportsChanged
               </table>
             </td>
             <td valign="top" width="100%">
-              {viewed && !isBattle(viewed) ? (
+              {mode === "groups" && !viewed ? (
+                <ReportFolders meta={meta} act={act} />
+              ) : viewed && !isBattle(viewed) ? (
                 <OtherReportView report={viewed} reports={visible} mode={mode} villages={villages} go={nav} popup={popup} onDelete={onDelete} />
               ) : viewed ? (
                 <ReportView report={viewed} reports={visible} mode={mode} villages={villages} go={nav} popup={popup} onDelete={onDelete} onSelectVillage={onSelectVillage} currentVillageId={currentVillageId} />
@@ -1101,7 +1213,73 @@ export function ReportsScreen({ reports = [], mode = "all", go, onReportsChanged
           </tr>
         </tbody>
       </table>
+      </ReportMetaContext.Provider>
       {viewed && popup.node}
+    </>
+  );
+}
+
+// mode=groups: the player's folders (the original's "Ordner").
+function ReportFolders({ meta, act }) {
+  const [name, setName] = useState("");
+  const folders = meta?.folders ?? [];
+  const count = (id) => Object.values(meta?.folderOf ?? {}).filter((f) => f === id).length;
+  return (
+    <>
+      <table className="vis" width="100%">
+        <tbody>
+          <tr>
+            <th>Folder</th>
+            <th>Reports</th>
+            <th />
+          </tr>
+          {folders.map((f) => (
+            <tr key={f.id}>
+              <td>{f.name}</td>
+              <td>{count(f.id)}</td>
+              <td><a href="#" onClick={(e) => { e.preventDefault(); act(() => api.deleteReportFolder(f.id)); }}>» Delete</a></td>
+            </tr>
+          ))}
+          {folders.length === 0 && (
+            <tr>
+              <td colSpan="3">No folders yet.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) act(() => api.createReportFolder(name.trim())).then((ok) => ok && setName("")); }}>
+        <table className="vis">
+          <tbody>
+            <tr>
+              <th>Create folder:</th>
+              <td><input type="text" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></td>
+              <td><input className="btn" type="submit" value="OK" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </form>
+      <p>Deleting a folder keeps its reports; they go back to the main list.</p>
+    </>
+  );
+}
+
+// #report_public:<token>: a report another player published, read-only.
+export function PublicReportScreen({ token, go }) {
+  const villages = useVillages();
+  const popup = useUnitPopup();
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    api.publicReport(token).then(setReport).catch((e) => setError(e.message));
+  }, [token]);
+  return (
+    <>
+      <h2>Reports</h2>
+      {error && <div className="error_box">{error}</div>}
+      {report && (isBattle(report)
+        ? <ReportView report={report} reports={[report]} mode="all" villages={villages} go={go} popup={popup} />
+        : <OtherReportView report={report} reports={[report]} mode="all" villages={villages} go={go} popup={popup} />)}
+      {report && popup.node}
     </>
   );
 }

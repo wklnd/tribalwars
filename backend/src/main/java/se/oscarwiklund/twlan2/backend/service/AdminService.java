@@ -161,6 +161,41 @@ public class AdminService {
         return worldDto(w);
     }
 
+    // Production and loyalty up to now count at the old speed; whatever is under way keeps its progress and finishes its
+    // remaining time at the new one.
+    private void changeSpeed(World w, double speed) {
+        Instant now = Instant.now();
+        for (Village v : villages.findByWorld(w)) {
+            villageService.settleResources(v, now);
+            if (v.getLoyaltyUpdatedAt() != null) villageService.setLoyalty(v, villageService.loyaltyOf(v));
+            villages.save(v);
+        }
+        villages.flush();
+        double f = w.getSpeed() / speed;
+        java.time.OffsetDateTime t = now.atOffset(java.time.ZoneOffset.UTC);
+        String scaled = "DATEADD(MILLISECOND, CAST(DATEDIFF(MILLISECOND, CAST(?1 AS TIMESTAMP WITH TIME ZONE), %1$s) * ?2 AS BIGINT), CAST(?1 AS TIMESTAMP WITH TIME ZONE))";
+        String inWorld = " IN (SELECT id FROM village WHERE world_id = ?3)";
+        for (String sql : List.of(
+                "UPDATE build_queue_item SET started_at = " + scaled.formatted("started_at") + ", completes_at = " + scaled.formatted("completes_at") + " WHERE village_id" + inWorld,
+                "UPDATE train_queue_item SET started_at = " + scaled.formatted("started_at") + ", completes_at = " + scaled.formatted("completes_at")
+                        + ", per_unit_millis = GREATEST(1, CAST(COALESCE(per_unit_millis, per_unit_seconds * 1000) * ?2 AS BIGINT)), per_unit_seconds = CAST(per_unit_seconds * ?2 AS BIGINT) WHERE village_id" + inWorld,
+                "UPDATE research_queue_item SET started_at = " + scaled.formatted("started_at") + ", completes_at = " + scaled.formatted("completes_at")
+                        + ", duration_seconds = GREATEST(1, CAST(duration_seconds * ?2 AS BIGINT)) WHERE village_id" + inWorld,
+                "UPDATE movement SET departed_at = " + scaled.formatted("departed_at") + ", arrives_at = " + scaled.formatted("arrives_at") + " WHERE origin_village_id" + inWorld,
+                "UPDATE transport SET departed_at = " + scaled.formatted("departed_at") + ", arrives_at = " + scaled.formatted("arrives_at") + " WHERE origin_village_id" + inWorld)) {
+            jdbc.update(sql.replace("?1", "?").replace("?2", "CAST(? AS DOUBLE PRECISION)").replace("?3", "?"), args(sql, t, f, w.getId()));
+        }
+        w.setSpeed(speed);
+    }
+
+    // JdbcTemplate only knows plain "?": repeat the values in the order ?1/?2/?3 appear.
+    private static Object[] args(String sql, Object t, Object f, Object world) {
+        List<Object> out = new ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\?([123])").matcher(sql);
+        while (m.find()) out.add(switch (m.group(1)) { case "1" -> t; case "2" -> f; default -> world; });
+        return out.toArray();
+    }
+
     @Transactional
     public AdminDto.WorldRow updateWorld(Long id, WorldRequest req) {
         World w = world(id);
@@ -170,7 +205,7 @@ public class AdminService {
         }
         if (req.speed() != null) {
             if (!(req.speed() >= 1 && req.speed() <= 100_000)) throw new IllegalArgumentException("Speed must be between 1 and 100000");
-            w.setSpeed(req.speed());
+            if (req.speed() != w.getSpeed()) changeSpeed(w, req.speed());
         }
         WorldSettings.apply(w, req.settings());
         worlds.save(w);
@@ -189,6 +224,8 @@ public class AdminService {
         npcLog.deleteWorldData(w.getId());
         npcIntel.deleteWorldData(w.getId());
         for (Village v : villages.findByWorld(w)) deleteVillageData(v);
+        jdbc.update("DELETE FROM report_meta WHERE report_id IN (SELECT id FROM combat_report WHERE world_id = ?)", w.getId());
+        jdbc.update("DELETE FROM report_folder WHERE world_id = ?", w.getId());
         reports.deleteAll(reports.findByWorldIdOrderByOccurredAtDesc(w.getId()));
         // NPC accounts that only lived in this world go with it
         for (Account npc : accounts.findByNpc(true)) {
@@ -543,6 +580,7 @@ public class AdminService {
 
     void deleteVillageData(Village v) {
         groups.dropVillage(v.getId());
+        jdbc.update("DELETE FROM village_claim WHERE village_id = ?", v.getId());
         market.dropVillage(v.getId());
         npcIntel.dropVillage(v.getId());
         support.deleteVillageData(v);
@@ -653,6 +691,9 @@ public class AdminService {
         jdbc.update("DELETE FROM account_prefs WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM report_read WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM report_seen WHERE account_id = ?", a.getId());
+        jdbc.update("DELETE FROM report_meta WHERE account_id = ?", a.getId());
+        jdbc.update("DELETE FROM report_folder WHERE account_id = ?", a.getId());
+        jdbc.update("DELETE FROM village_claim WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM world_join WHERE account_id = ?", a.getId());
         achievements.deleteAccountData(a.getId());
         stats.deleteAccountData(a.getId());

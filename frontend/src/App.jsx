@@ -7,6 +7,7 @@ import { lsGet, lsSet } from "./lib/overview";
 import { useNow, MissingScreen, CLASS_NAMES, PreContentContext } from "./lib/ui";
 import { ErrorBoundary } from "./lib/ErrorBoundary";
 import { TopMenu } from "./chrome/TopMenu";
+import { QuickBar } from "./chrome/QuickBar";
 import { HeaderInfo } from "./chrome/HeaderInfo";
 import { syncFarmConfig } from "./lib/farm";
 import { getPref, syncPrefs } from "./lib/prefs";
@@ -23,7 +24,7 @@ import { BuildingScreen } from "./screens/BuildingScreens";
 import { TrainScreen, TrainBuildingScreen, TRAIN_BUILDING_IDS } from "./screens/TrainScreen";
 import { PlaceScreen } from "./screens/PlaceScreen";
 import { MapScreen } from "./screens/MapScreen";
-import { ReportsScreen } from "./screens/ReportsScreen";
+import { PublicReportScreen, ReportsScreen } from "./screens/ReportsScreen";
 import { RankingScreen, rankPlayers } from "./screens/RankingScreen";
 import { OverviewVillagesScreen } from "./screens/OverviewVillagesScreen";
 import { AllyScreen } from "./screens/AllyScreen";
@@ -470,6 +471,7 @@ export default function App() {
   let content;
   if (screenName === "map") content = <MapScreen village={village} villages={villages} go={go} focusAt={mode} onAttack={handleAttack} />;
   else if (screenName === "report") content = <ReportsScreen reports={reports} mode={mode ?? "all"} go={go} onReportsChanged={refreshReports} onSelectVillage={selectVillage} currentVillageId={village.id} />;
+  else if (screenName === "report_public") content = <PublicReportScreen token={mode ?? ""} go={go} />;
   else if (screenName === "overview_villages")
     content = <OverviewVillagesScreen village={village} mode={mode ?? "combined"} go={go} onRename={handleRename} onSelectVillage={selectVillage} groups={villageGroups} />;
   else if (screenName === "ranking")
@@ -546,6 +548,7 @@ export default function App() {
             </td>
             <td className="maincell" style={{ width: 850 }}>
               <br className="newStyleOnly" />
+              <QuickBar go={go} />
               <hr className="oldStyleOnly" />
               {village?.worldVictory && (
                 <div className="victory-banner">
