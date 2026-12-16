@@ -1,4 +1,4 @@
-# TWLAN - Tribal Wars Lan / Private Server
+# Tribal Wars Lan - Private Server
 
 A modern, local, clone of **Tribal Wars**, built from scratch with Java and React.
 
@@ -78,7 +78,7 @@ The frontend uses the original game's CSS and mirrors its rendered markup to rep
 ## Project Structure
 
 ```text
-TWLAN2/
+tribalwars/
 ├── backend/       # Java / Spring Boot game server
 ├── frontend/      # React / Vite client
 └── docker-compose.yml

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- The README uses the new name too.
 - The game is now called Tribal Wars Lan.
 - New world setting caps how developed newly joining computer players are.
 - Automatic backups run once a day and can be turned off with the start option --game.auto-backup-keep=0.
