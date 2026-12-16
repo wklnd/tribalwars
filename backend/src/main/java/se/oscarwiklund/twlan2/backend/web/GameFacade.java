@@ -54,6 +54,7 @@ public class GameFacade {
     private final ForumService forumService;
     private final MailService mailService;
     private final FriendshipRepository friendships;
+    private final ReportReadRepository reportReads;
     private final InventoryService inventoryService;
     private final MarketService marketService;
     private final VictoryService victoryService;
@@ -65,7 +66,9 @@ public class GameFacade {
                        GameSettings settings, WorldRepository worldRepository, TrainService trainService,
                        PaladinProfileRepository paladinProfileRepository, NobleService nobleService,
                        ResearchService researchService, SupportService supportService, ForumService forumService, MarketService marketService, MailService mailService, VictoryService victoryService,
-                       FriendshipRepository friendships, InventoryService inventoryService) {
+                       FriendshipRepository friendships, InventoryService inventoryService,
+                       ReportReadRepository reportReads) {
+        this.reportReads = reportReads;
         this.inventoryService = inventoryService;
         this.victoryService = victoryService;
         this.marketService = marketService;
@@ -401,6 +404,7 @@ public class GameFacade {
         if (ids == null || ids.isEmpty()) return 0;
         if (ids.size() > MAX_DELETE) throw new IllegalArgumentException("Delete at most " + MAX_DELETE + " reports at a time.");
         List<CombatReport> mine = combatReportRepository.findByIdInAndWorldIdAndAccountId(ids, currentWorld().getId(), me.getId());
+        if (!mine.isEmpty()) reportReads.deleteByReportIds(mine.stream().map(CombatReport::getId).toList());
         combatReportRepository.deleteAll(mine);
         return mine.size();
     }

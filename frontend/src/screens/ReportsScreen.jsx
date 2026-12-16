@@ -38,6 +38,7 @@ export const REPORT_MODES = [
 /* Deleting goes to the server (/api/reports/delete). Before that existed, deleted reports were only hidden in the
    browser (LS_DELETED, not per world): those still hide, and are deleted on the server once their world's list shows
    them. Which reports were read stays per browser. */
+const LS_PAGE_SIZE = "twlan_reports_page_size";
 const LS_DELETED = "twlan2.reports.deleted";
 const LS_READ = "twlan2.reports.read";
 const LS_HIDDEN_DOTS = "twlan2.reports.hiddenDots"; // dot colours unticked in the list's "Show:" filter
@@ -182,9 +183,14 @@ function ReportList({ reports: all, mode, villages, go, readIds, onDelete }) {
     setHidden(next);
     saveSet(LS_HIDDEN_DOTS, next);
   };
-  const reports = all.filter((r) => !hidden.has(dotColor(r)));
+  const matching = all.filter((r) => !hidden.has(dotColor(r)));
   const [sel, setSel] = useState({});
-  const [pageSize, setPageSize] = useState("12");
+  const [pageSize, setPageSize] = useState(() => localStorage.getItem(LS_PAGE_SIZE) ?? "12");
+  const [page, setPage] = useState(0);
+  const size = Math.max(1, Math.min(1000, parseInt(localStorage.getItem(LS_PAGE_SIZE) ?? "12", 10) || 12));
+  const pages = Math.max(1, Math.ceil(matching.length / size));
+  const shownPage = Math.min(page, pages - 1);
+  const reports = matching.slice(shownPage * size, (shownPage + 1) * size);
   const allSelected = reports.length > 0 && reports.every((r) => sel[r.id]);
   return (
     <>
@@ -261,7 +267,7 @@ function ReportList({ reports: all, mode, villages, go, readIds, onDelete }) {
                 <td colSpan="3">No reports.</td>
               </tr>
             )}
-            {reports.length === 0 && all.length > 0 && (
+            {matching.length === 0 && all.length > 0 && (
               <tr>
                 <td colSpan="3">No reports match the filter. Tick a colour above to show its reports.</td>
               </tr>
@@ -283,6 +289,25 @@ function ReportList({ reports: all, mode, villages, go, readIds, onDelete }) {
           </tbody>
         </table>
 
+        {pages > 1 && (
+          <table className="vis" width="100%">
+            <tbody>
+              <tr>
+                <td align="center">
+                  {Array.from({ length: pages }, (_, i) =>
+                    i === shownPage ? (
+                      <strong key={i}> &gt;{i + 1}&lt; </strong>
+                    ) : (
+                      <a key={i} className="paged-nav-item" href="#" onClick={(e) => { e.preventDefault(); setPage(i); setSel({}); }}>
+                        {" "}[{i + 1}]{" "}
+                      </a>
+                    ),
+                  )}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        )}
         <table className="vis" align="left" style={{ float: "left" }}>
           <tbody>
             <tr>
@@ -305,7 +330,17 @@ function ReportList({ reports: all, mode, villages, go, readIds, onDelete }) {
         </table>
       </form>
 
-      <form method="post" onSubmit={(e) => e.preventDefault()}>
+      <form
+        method="post"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const n = parseInt(pageSize, 10);
+          if (n >= 1 && n <= 1000) {
+            localStorage.setItem(LS_PAGE_SIZE, String(n));
+            setPage(0);
+          }
+        }}
+      >
         <table className="vis nowrap" align="left" style={{ float: "left" }}>
           <tbody>
             <tr>
@@ -967,11 +1002,31 @@ export function ReportsScreen({ reports = [], mode = "all", go, onReportsChanged
   const visible = reports.filter((r) => !deleted.has(r.id) && inMode(r, mode));
   const viewed = viewId != null ? visible.find((r) => r.id === viewId) : null;
 
+  // opened reports are kept on the server; marks from before that (this browser only) are uploaded once
+  useEffect(() => {
+    let live = true;
+    api
+      .reportState()
+      .then((st) => {
+        if (!live) return;
+        const server = new Set(st.read ?? []);
+        const local = [...loadSet(LS_READ)].filter((id) => !server.has(id) && reports.some((r) => r.id === id));
+        if (local.length) api.markReportsRead(local.slice(0, 1000)).catch(() => {});
+        setReadIds((cur) => new Set([...cur, ...server]));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // once per visit of the reports screen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (viewed && !readIds.has(viewed.id)) {
       const next = new Set(readIds).add(viewed.id);
       setReadIds(next);
       saveSet(LS_READ, next);
+      api.markReportsRead([viewed.id]).catch(() => {});
     }
   }, [viewed, readIds]);
 

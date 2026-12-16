@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Reports: pages, and which reports you have read now follows you to other devices.
 - Settings pages that don't exist here now say so, and Support links to the GitHub issues.
 - Old battle reports no longer show a village's later owner as the defender.
 - Logins: repeated wrong passwords make you wait, logins end after 30 days unused, and the admin can close registration.

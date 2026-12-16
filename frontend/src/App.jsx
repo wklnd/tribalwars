@@ -357,15 +357,38 @@ export default function App() {
   // the original counts *new* reports in the menu badge: everything up to the newest report
   // that was on screen the last time the reports were opened counts as read
   const newestReport = reports.reduce((m, r) => Math.max(m, r.id ?? 0), 0);
+  // the mark lives on the server (follows the player to other devices); a newer local one from before is uploaded
+  const [seenLoaded, setSeenLoaded] = useState(null); // world whose server mark is in
+  const hasVillage = village != null;
   useEffect(() => {
-    if (!village) return;
+    if (!hasVillage || worldId == null) return;
+    let live = true;
+    api
+      .reportState()
+      .then((st) => {
+        if (!live) return;
+        const local = lsGet(seenKey, null);
+        const best = Math.max(st.seen ?? -1, local ?? -1);
+        setSeenReport(best < 0 ? null : best);
+        if (best >= 0) lsSet(seenKey, best);
+        if (local != null && local > (st.seen ?? -1)) api.markReportsSeen(local).catch(() => {});
+      })
+      .catch(() => {})
+      .finally(() => live && setSeenLoaded(worldId));
+    return () => {
+      live = false;
+    };
+  }, [hasVillage, worldId, seenKey]);
+  useEffect(() => {
+    if (!village || seenLoaded !== worldId) return;
     if (seenReport == null || screen.split(":")[0] === "report") {
       if (seenReport !== newestReport) {
         setSeenReport(newestReport);
         lsSet(seenKey, newestReport);
+        api.markReportsSeen(newestReport).catch(() => {});
       }
     }
-  }, [village, screen, seenReport, newestReport, seenKey]);
+  }, [village, screen, seenReport, newestReport, seenKey, seenLoaded, worldId]);
 
   useEffect(() => {
     if (village) document.title = `${village.name} (${village.x}|${village.y}) - tribalwars - nilz clone - ${village.worldName ?? "Welt 1"}`;

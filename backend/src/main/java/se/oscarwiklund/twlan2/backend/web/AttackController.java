@@ -4,6 +4,7 @@ import se.oscarwiklund.twlan2.backend.domain.UnitType;
 import se.oscarwiklund.twlan2.backend.domain.Village;
 import se.oscarwiklund.twlan2.backend.repo.VillageRepository;
 import se.oscarwiklund.twlan2.backend.service.MovementService;
+import se.oscarwiklund.twlan2.backend.service.ReportStateService;
 import se.oscarwiklund.twlan2.backend.service.SupportService;
 import se.oscarwiklund.twlan2.backend.domain.BuildingType;
 import se.oscarwiklund.twlan2.backend.web.dto.AttackRequest;
@@ -22,9 +23,11 @@ public class AttackController {
     private final GameFacade gameFacade;
     private final VillageRepository villageRepository;
     private final SupportService supportService;
+    private final ReportStateService reportState;
 
     public AttackController(MovementService movementService, GameFacade gameFacade, VillageRepository villageRepository,
-                            SupportService supportService) {
+                            SupportService supportService, ReportStateService reportState) {
+        this.reportState = reportState;
         this.supportService = supportService;
         this.movementService = movementService;
         this.gameFacade = gameFacade;
@@ -106,6 +109,25 @@ public class AttackController {
     @GetMapping("/api/reports")
     public List<ReportDto> reports() {
         return gameFacade.listReports();
+    }
+
+    public record ReportIdsRequest(List<Long> ids) {}
+    public record SeenRequest(Long id) {}
+
+    // Opened reports and the newest one seen in the list, so they follow the player to another device.
+    @GetMapping("/api/reports/state")
+    public ReportStateService.State reportState() {
+        return reportState.state(AccountContext.get().getId(), gameFacade.currentWorld().getId());
+    }
+
+    @PostMapping("/api/reports/read")
+    public ReportStateService.State markRead(@RequestBody ReportIdsRequest request) {
+        return reportState.markRead(AccountContext.get().getId(), gameFacade.currentWorld().getId(), request.ids());
+    }
+
+    @PostMapping("/api/reports/seen")
+    public ReportStateService.State markSeen(@RequestBody SeenRequest request) {
+        return reportState.markSeen(AccountContext.get().getId(), gameFacade.currentWorld().getId(), request.id());
     }
 
     public record DeleteReportsRequest(List<Long> ids) {}
