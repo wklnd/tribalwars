@@ -7,6 +7,7 @@ import { lsGet, lsSet } from "./lib/overview";
 import { useNow, MissingScreen, CLASS_NAMES, PreContentContext } from "./lib/ui";
 import { ErrorBoundary } from "./lib/ErrorBoundary";
 import { TopMenu } from "./chrome/TopMenu";
+import { QuickBar } from "./chrome/QuickBar";
 import { HeaderInfo } from "./chrome/HeaderInfo";
 import { syncFarmConfig } from "./lib/farm";
 import { getPref, syncPrefs } from "./lib/prefs";
@@ -547,6 +548,7 @@ export default function App() {
             </td>
             <td className="maincell" style={{ width: 850 }}>
               <br className="newStyleOnly" />
+              <QuickBar go={go} />
               <hr className="oldStyleOnly" />
               {village?.worldVictory && (
                 <div className="victory-banner">
