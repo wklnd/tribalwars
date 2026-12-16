@@ -49,7 +49,7 @@ start_backend() {
   local pid; pid="$(listener $BACKEND_PORT)"
   if [ -n "$pid" ]; then echo "backend:  already running (pid $pid)"; return 0; fi
   echo "backend:  starting (log: $STATE/backend.log) ..."
-  (cd "$ROOT/backend" || exit 1; setsid nohup ./gradlew bootRun --args='--server.address=127.0.0.1' >"$STATE/backend.log" 2>&1 & echo $! >"$STATE/backend.pid")
+  (cd "$ROOT/backend" || exit 1; setsid nohup ./gradlew bootRun --args='--server.address=127.0.0.1 --spring.h2.console.enabled=true' >"$STATE/backend.log" 2>&1 & echo $! >"$STATE/backend.pid")
   if wait_for 180 backend_up; then
     echo "backend:  up on http://127.0.0.1:$BACKEND_PORT (pid $(listener $BACKEND_PORT))"
   else

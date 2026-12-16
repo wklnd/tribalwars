@@ -476,7 +476,7 @@ export function CreateWorld({ catalog, reloadWorlds, go }) {
       <Card title="Basics">
         <div className="fgrid">
           <Field label="World name" htmlFor="world_name_new">
-            <input id="world_name_new" className="inp" type="text" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Welt 6" />
+            <input id="world_name_new" className="inp" type="text" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. World 6" />
           </Field>
           <Field label="Game speed" htmlFor="world_speed_new" hint="1 = normal, 100 = a hundred times faster.">
             <input id="world_speed_new" className="inp" type="text" inputMode="decimal" value={speed} onChange={(e) => setSpeed(e.target.value)} />

@@ -23,7 +23,7 @@ public class GameSettings {
     }
 
     public String worldNameOf(Village village) {
-        return village == null || village.getWorld() == null ? "Welt 1" : village.getWorld().getName();
+        return village == null || village.getWorld() == null ? "World 1" : village.getWorld().getName();
     }
 
     // Floored at 1 second.
