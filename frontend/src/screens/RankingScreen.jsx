@@ -183,12 +183,37 @@ function ContinentForm({ continents, value, onChange }) {
   );
 }
 
+// Opponents defeated in total or only as attacker / defender / supporter (classic ODA/ODD/ODS).
+const KILL_TYPES = [
+  ["kills", "All"],
+  ["kills_att", "As attacker"],
+  ["kills_def", "As defender"],
+  ["kills_sup", "As supporter"],
+];
+
+function KillTypeMenu({ value, onChange }) {
+  return (
+    <table className="vis modemenu">
+      <tbody>
+        <tr>
+          {KILL_TYPES.map(([k, label]) => (
+            <td key={k} className={k === value ? "selected" : undefined} style={{ minWidth: 80 }}>
+              <a href="#" onClick={(e) => { e.preventDefault(); onChange(k); }}>{label}</a>
+            </td>
+          ))}
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
 // modes: player (points), con_player (points within one continent), kill_player (opponents defeated)
 function PlayerRanking({ mode, village, go }) {
   const kills = mode === "kill_player";
   const con = mode === "con_player";
   const [continent, setContinent] = useState(() => continentOfVillage(village));
-  const data = useRows(() => api.rankingPlayers(kills ? "kills" : "points", con ? continent : undefined), `${mode}/${continent}`);
+  const [killType, setKillType] = useState("kills");
+  const data = useRows(() => api.rankingPlayers(kills ? killType : "points", con ? continent : undefined), `${mode}/${continent}/${killType}`);
   const view = useListView(data?.rows ?? [], { name: (p) => p.name }, (p) => p.name === PLAYER_NAME); // the engine highlights the own player by default
   const target = (p) => "info_player:p_" + p.name;
   const link = (p) => (e) => go(e, target(p));
@@ -196,6 +221,7 @@ function PlayerRanking({ mode, village, go }) {
   return (
     <>
       {con && data && <ContinentForm continents={data.continents.includes(continent) ? data.continents : [continent, ...data.continents]} value={continent} onChange={setContinent} />}
+      {kills && <KillTypeMenu value={killType} onChange={setKillType} />}
       {view.podium && <Podium rows={view.all} label={(p) => p.name} target={target} href={link} />}
       <table id="player_ranking_table" className="vis" width="100%">
         <tbody>
@@ -253,9 +279,10 @@ function PlayerRanking({ mode, village, go }) {
 // modes: ally (points), con_ally (points within one continent), kill_ally (opponents defeated by the members)
 function AllyRanking({ mode, village, go }) {
   const kills = mode === "kill_ally";
+  const [killType, setKillType] = useState("kills");
   const con = mode === "con_ally";
   const [continent, setContinent] = useState(() => continentOfVillage(village));
-  const data = useRows(() => api.rankingTribes(kills ? "kills" : "points", con ? continent : undefined), `${mode}/${continent}`);
+  const data = useRows(() => api.rankingTribes(kills ? killType : "points", con ? continent : undefined), `${mode}/${continent}/${killType}`);
   const view = useListView(data?.rows ?? [], { tag: (t) => t.tag, name: (t) => t.name }, () => false);
   const target = (t) => "info_ally:" + t.id;
   const link = (t) => (e) => go(e, target(t));
@@ -264,6 +291,7 @@ function AllyRanking({ mode, village, go }) {
   return (
     <>
       {con && data && <ContinentForm continents={data.continents.includes(continent) ? data.continents : [continent, ...data.continents]} value={continent} onChange={setContinent} />}
+      {kills && <KillTypeMenu value={killType} onChange={setKillType} />}
       {view.podium && <Podium rows={view.all} label={(t) => t.tag} target={target} href={link} />}
       <table id="ally_ranking_table" className="vis" width="100%">
         <tbody>

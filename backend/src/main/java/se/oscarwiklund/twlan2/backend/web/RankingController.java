@@ -23,18 +23,18 @@ public class RankingController {
         if (a == null) throw new AuthService.AuthException("Please log in.");
     }
 
-    // sort = points (default) | kills; continent = map continent number (45 = K45), omitted = whole world.
+    // sort = points (default) | kills | kills_att | kills_def | kills_sup; continent = map continent number (45 = K45), omitted = whole world.
     @GetMapping("/api/ranking/players")
     public RankingService.Ranking<RankingService.PlayerRow> players(@RequestParam(defaultValue = "points") String sort,
                                                                     @RequestParam(required = false) Integer continent) {
         requireLogin();
-        return ranking.players(gameFacade.currentWorld(), continent, "kills".equals(sort));
+        return ranking.players(gameFacade.currentWorld(), continent, RankingService.KILL_KEYS.contains(sort), sort);
     }
 
     @GetMapping("/api/ranking/tribes")
     public RankingService.Ranking<RankingService.TribeRow> tribes(@RequestParam(defaultValue = "points") String sort,
                                                                   @RequestParam(required = false) Integer continent) {
         requireLogin();
-        return ranking.tribes(gameFacade.currentWorld(), continent, "kills".equals(sort));
+        return ranking.tribes(gameFacade.currentWorld(), continent, RankingService.KILL_KEYS.contains(sort), sort);
     }
 }

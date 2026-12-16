@@ -117,7 +117,10 @@ public class AchievementService {
         if (attacker == null || world == null) return;
         boolean self = defenderOwner != null && defenderOwner.getId().equals(attacker.getId());
         // opponents defeated (ranking, profile) count for everyone, NPCs too; only the achievements are gated
-        if (defenderLosses > 0 && !self) bump(attacker, world, "kills", defenderLosses);
+        if (defenderLosses > 0 && !self) {
+            bump(attacker, world, "kills", defenderLosses);
+            bump(attacker, world, "kills_att", defenderLosses);
+        }
         if (self || !earns(attacker, world)) return; // fighting yourself earns nothing
         if (defenderOwner != null && !self) {
             markOnce(attacker, world, "target:" + defenderOwner.getId());
@@ -173,6 +176,7 @@ public class AchievementService {
         if (defender == null || world == null || attackerLosses <= 0) return;
         if (attacker != null && attacker.getId().equals(defender.getId())) return; // fighting yourself defeats no opponent
         bump(defender, world, "kills", attackerLosses); // the attackers it killed count as opponents defeated
+        bump(defender, world, "kills_def", attackerLosses);
         if (!earns(defender, world)) return;
         DailyStat day = today(world, defender);
         day.setDefended(day.getDefended() + attackerLosses);
@@ -183,7 +187,10 @@ public class AchievementService {
     // Same, credited to a tribe-mate whose stationed troops helped fight off the attack ("supporter_of_day"/"stalwart").
     @Transactional
     public void onSupport(Account supporter, World world, long attackerLosses) {
-        if (!earns(supporter, world) || world == null || attackerLosses <= 0) return;
+        if (supporter == null || world == null || attackerLosses <= 0) return;
+        bump(supporter, world, "kills", attackerLosses);
+        bump(supporter, world, "kills_sup", attackerLosses);
+        if (!earns(supporter, world)) return;
         DailyStat day = today(world, supporter);
         day.setSupported(day.getSupported() + attackerLosses);
         dailyStats.save(day);

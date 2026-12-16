@@ -63,9 +63,12 @@ public class RankingService {
         return out;
     }
 
-    private Map<Long, Long> killsByAccount(World world) {
+    // Opponents defeated in total ("kills") or as attacker / defender / supporter ("kills_att", "kills_def", "kills_sup").
+    public static final java.util.Set<String> KILL_KEYS = java.util.Set.of("kills", "kills_att", "kills_def", "kills_sup");
+
+    private Map<Long, Long> killsByAccount(World world, String key) {
         Map<Long, Long> kills = new HashMap<>();
-        for (AchievementCounter c : counters.findByWorldIdAndCounterKey(world.getId(), "kills")) kills.put(c.getAccountId(), c.getValue());
+        for (AchievementCounter c : counters.findByWorldIdAndCounterKey(world.getId(), key)) kills.put(c.getAccountId(), c.getValue());
         return kills;
     }
 
@@ -76,9 +79,14 @@ public class RankingService {
     // byKills orders by opponents defeated instead of points; ties fall back to points, then name.
     @Transactional(readOnly = true)
     public Ranking<PlayerRow> players(World world, Integer continent, boolean byKills) {
+        return players(world, continent, byKills, "kills");
+    }
+
+    @Transactional(readOnly = true)
+    public Ranking<PlayerRow> players(World world, Integer continent, boolean byKills, String killKey) {
         Set<Integer> continents = new TreeSet<>();
         Map<Long, Tally> tallies = tallies(world, continent, continents);
-        Map<Long, Long> kills = killsByAccount(world);
+        Map<Long, Long> kills = killsByAccount(world, KILL_KEYS.contains(killKey) ? killKey : "kills");
         Map<Long, Tribe> tribeById = tribes.findByWorldId(world.getId()).stream().collect(Collectors.toMap(Tribe::getId, t -> t));
         Map<Long, Long> tribeOf = members.findByWorldId(world.getId()).stream().collect(Collectors.toMap(TribeMember::getAccountId, TribeMember::getTribeId, (a, b) -> a));
 
@@ -105,9 +113,14 @@ public class RankingService {
     // A tribe counts the villages of its members on the continent; members = those with a village there.
     @Transactional(readOnly = true)
     public Ranking<TribeRow> tribes(World world, Integer continent, boolean byKills) {
+        return tribes(world, continent, byKills, "kills");
+    }
+
+    @Transactional(readOnly = true)
+    public Ranking<TribeRow> tribes(World world, Integer continent, boolean byKills, String killKey) {
         Set<Integer> continents = new TreeSet<>();
         Map<Long, Tally> byAccount = tallies(world, continent, continents);
-        Map<Long, Long> kills = killsByAccount(world);
+        Map<Long, Long> kills = killsByAccount(world, KILL_KEYS.contains(killKey) ? killKey : "kills");
         Map<Long, List<TribeMember>> byTribe = members.findByWorldId(world.getId()).stream().collect(Collectors.groupingBy(TribeMember::getTribeId));
 
         List<TribeRow> rows = new ArrayList<>();

@@ -84,10 +84,16 @@ public class CombatService {
         }
         // troops of tribe-mates stationed here fight alongside the garrison; their owners get a report too
         Map<Long, Account> supporters = new java.util.LinkedHashMap<>();
+        // farm space of the garrison and of each supporter's troops: the attackers killed are credited in that proportion
+        long garrisonPop = population(defenderUnits);
+        Map<Long, Long> supporterPop = new HashMap<>();
         for (StationedTroops guest : support.guestsAt(defenderVillage)) {
             guest.getUnits().forEach((t, n) -> { if (n != null && n > 0) defenderUnits.merge(t, n, Integer::sum); });
             Account owner = guest.getOriginVillage().getOwner();
-            if (owner != null) supporters.putIfAbsent(owner.getId(), owner);
+            if (owner != null) {
+                supporters.putIfAbsent(owner.getId(), owner);
+                supporterPop.merge(owner.getId(), population(guest.getUnits()), Long::sum);
+            }
         }
 
         World world = defenderVillage.getWorld();
@@ -160,9 +166,14 @@ public class CombatService {
         // the garrison and every guest army lose their share of the defence's losses
         Map<Long, Long> supporterLosses = support.applyDefenderLosses(defenderVillage, defenderLosses);
         long attackerLossesSum = attackerLosses.values().stream().mapToLong(Integer::longValue).sum();
-        if (previousOwner != null) achievements.onDefend(previousOwner, attackerOwner, world, attackerLossesSum);
+        long defendingPop = garrisonPop + supporterPop.values().stream().mapToLong(Long::longValue).sum();
+        if (previousOwner != null) {
+            achievements.onDefend(previousOwner, attackerOwner, world,
+                    defendingPop == 0 ? attackerLossesSum : Math.round((double) attackerLossesSum * garrisonPop / defendingPop));
+        }
         for (Account supporter : supporters.values()) {
-            achievements.onSupport(supporter, world, attackerLossesSum);
+            achievements.onSupport(supporter, world,
+                    defendingPop == 0 ? 0 : Math.round((double) attackerLossesSum * supporterPop.getOrDefault(supporter.getId(), 0L) / defendingPop));
             achievements.count(supporter, world, "support_battles", 1);
             Long lost = supporterLosses.get(supporter.getId());
             if (lost != null) achievements.count(supporter, world, "support_losses", lost);
@@ -462,5 +473,11 @@ public class CombatService {
             for (Building b : buildingRepository.findByVillage(v)) points += b.getType().points(b.getLevel());
         }
         return points;
+    }
+
+    private static long population(Map<UnitType, Integer> units) {
+        long pop = 0;
+        for (var e : units.entrySet()) if (e.getValue() != null) pop += (long) e.getKey().popCost * e.getValue();
+        return pop;
     }
 }
