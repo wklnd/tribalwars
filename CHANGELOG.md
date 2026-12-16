@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Lost password: the login page explains how to get a new one, and an admin can reset their own with a start option.
 - Village overviews can be sorted by clicking the column headers.
 - Map: "Send resources" opens the market with that village already filled in.
 - Fast worlds can recruit more than one unit per second.

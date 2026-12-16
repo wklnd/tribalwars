@@ -5,7 +5,11 @@ import { useRef, useState } from "react";
 export function LoginForm({ onLogin, onNotice }) {
   const [busy, setBusy] = useState(false);
   const form = useRef(null);
-  const forgot = (e) => e.preventDefault(); // /page/recovery does not exist here
+  // no mail server here: the admin sets a new password (an admin who forgot theirs uses --twlan.reset-password)
+  const forgot = (e) => {
+    e.preventDefault();
+    onNotice("Lost your password? Ask the admin of this server to set a new one (Admin panel → Accounts). Logged in, you can change it under Settings → Change password.");
+  };
 
   const submit = async (e) => {
     e.preventDefault();
