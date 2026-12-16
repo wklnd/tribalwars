@@ -3,7 +3,7 @@ import { bonusOf } from "../../lib/bonus";
 
 /* Content of #map_popup: the "tpl_popup" template of the original (no extra info; the tribe row is the template's info_ally_row;
    a bonus village gets the picture cell and the bold text row of the template). */
-export function MapPopupContent({ village, morale = null }) {
+export function MapPopupContent({ village, morale = null, claim = null }) {
   const bonus = bonusOf(village.bonus);
   return (
     <table id="info_content" className="vis" style={{ backgroundColor: "#e5d7b2", width: "auto" }}>
@@ -47,6 +47,12 @@ export function MapPopupContent({ village, morale = null }) {
           <tr id="info_moral_row">
             <td>Morale:</td>
             <td id="info_moral">{morale}%</td>
+          </tr>
+        )}
+        {claim && (
+          <tr id="info_reservation_row">
+            <td>Claimed by:</td>
+            <td>{claim.mine ? "you" : claim.player}</td>
           </tr>
         )}
         {village.tribeName && (

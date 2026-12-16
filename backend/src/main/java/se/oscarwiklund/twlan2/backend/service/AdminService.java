@@ -545,6 +545,7 @@ public class AdminService {
 
     void deleteVillageData(Village v) {
         groups.dropVillage(v.getId());
+        jdbc.update("DELETE FROM village_claim WHERE village_id = ?", v.getId());
         market.dropVillage(v.getId());
         npcIntel.dropVillage(v.getId());
         support.deleteVillageData(v);
@@ -657,6 +658,7 @@ public class AdminService {
         jdbc.update("DELETE FROM report_seen WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM report_meta WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM report_folder WHERE account_id = ?", a.getId());
+        jdbc.update("DELETE FROM village_claim WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM world_join WHERE account_id = ?", a.getId());
         achievements.deleteAccountData(a.getId());
         stats.deleteAccountData(a.getId());
