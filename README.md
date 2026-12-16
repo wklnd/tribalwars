@@ -125,7 +125,7 @@ This directory contains the actual world save. Back it up before modifying or re
 
 ## Self-Hosting
 
-TWLAN2 can be deployed using Docker Compose:
+Tribal Wars Lan can be deployed using Docker Compose:
 
 ```bash
 docker compose up --build
