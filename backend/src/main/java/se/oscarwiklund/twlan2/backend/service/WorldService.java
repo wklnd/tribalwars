@@ -28,10 +28,7 @@ public class WorldService implements CommandLineRunner {
     // {name, speed}; created when the database has no worlds yet (the first one adopts an existing save).
     private static final Object[][] DEFAULT_WORLDS = {
             {"Welt 1", 1.0},
-            {"Welt 2", 2.0},
             {"Speed 1", 50.0},
-            {"Speed 2", 250.0},
-            {"Speed 3", 1000.0},
     };
 
     private final WorldRepository worldRepository;

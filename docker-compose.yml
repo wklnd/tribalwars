@@ -1,3 +1,5 @@
+# Two containers (nginx + backend) for running behind your own tunnel/proxy on 127.0.0.1:8092.
+# For a plain install use the published image instead: see the README.
 services:
   backend:
     build:

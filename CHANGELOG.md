@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+New installs start with two worlds (Welt 1 and Speed 1) instead of five.
 New start option --twlan.grant-admin=<name> makes a player admin; the save file's location is printed at startup.
 Login works behind an HTTPS reverse proxy, and the database console is off unless started with the twlan script.
 - The README uses the new name too.
