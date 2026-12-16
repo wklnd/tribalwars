@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Reports: rename them, sort them into folders, publish a link, forward them to other players, and search on the Filter tab.
 - Fewer achievement popups at once, Beloved Friend can be earned, merchants can be called back within 5 minutes, conquered villages get a rally point.
 - Small fixes: clearer errors on bad requests, warehouse cap in the village editor, no duplicate forum names, passwords need 8 characters, cleaner world/account deletion.
 - Admin panel: open a new round of a world with the same settings.

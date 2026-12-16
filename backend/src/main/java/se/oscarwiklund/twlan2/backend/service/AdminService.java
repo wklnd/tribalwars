@@ -189,6 +189,8 @@ public class AdminService {
         npcLog.deleteWorldData(w.getId());
         npcIntel.deleteWorldData(w.getId());
         for (Village v : villages.findByWorld(w)) deleteVillageData(v);
+        jdbc.update("DELETE FROM report_meta WHERE report_id IN (SELECT id FROM combat_report WHERE world_id = ?)", w.getId());
+        jdbc.update("DELETE FROM report_folder WHERE world_id = ?", w.getId());
         reports.deleteAll(reports.findByWorldIdOrderByOccurredAtDesc(w.getId()));
         // NPC accounts that only lived in this world go with it
         for (Account npc : accounts.findByNpc(true)) {
@@ -653,6 +655,8 @@ public class AdminService {
         jdbc.update("DELETE FROM account_prefs WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM report_read WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM report_seen WHERE account_id = ?", a.getId());
+        jdbc.update("DELETE FROM report_meta WHERE account_id = ?", a.getId());
+        jdbc.update("DELETE FROM report_folder WHERE account_id = ?", a.getId());
         jdbc.update("DELETE FROM world_join WHERE account_id = ?", a.getId());
         achievements.deleteAccountData(a.getId());
         stats.deleteAccountData(a.getId());
