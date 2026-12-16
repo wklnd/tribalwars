@@ -30,7 +30,7 @@ import { AllyScreen } from "./screens/AllyScreen";
 import { InfoAllyScreen } from "./screens/ally/Profile";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { StatsScreen } from "./screens/StatsScreen";
-import { SettingsScreen } from "./screens/SettingsScreen";
+import { ISSUES_URL, SettingsScreen } from "./screens/SettingsScreen";
 import { MailScreen } from "./screens/MailScreen";
 import { InventoryScreen } from "./screens/InventoryScreen";
 import { AchievementsScreen } from "./screens/achievements/AchievementsScreen";
@@ -602,7 +602,7 @@ export default function App() {
           <div id="footer_left">
             <a href="#" onClick={(e) => e.preventDefault()}>tribalwars - nilz clone</a>
             {"\u00a0-\u00a0"}
-            <a href={hashOf("settings:ticket")} onClick={(e) => go(e, "settings:ticket")}>Support</a>
+            <a href={ISSUES_URL} target="_blank" rel="noreferrer">Support</a>
             {"\u00a0-\u00a0"}
             <a href={hashOf("buddies")} onClick={(e) => go(e, "buddies")}>Friends</a>
             {account?.admin && (

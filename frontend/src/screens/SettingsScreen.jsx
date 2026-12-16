@@ -7,6 +7,8 @@ import { BlockedSenders } from "./MailScreen";
 import { hashOf } from "../lib/nav";
 import { PREFS, getPref, setPref } from "../lib/prefs";
 
+export const ISSUES_URL = "https://github.com/wklnd/tribalwars/issues";
+
 const MODES = [
   ["profile", "Profile"],
   ["settings", "Settings"],
@@ -236,7 +238,10 @@ function DeleteForm({ onDeleted }) {
 }
 
 export function SettingsScreen({ mode, go, onPasswordChanged, onDeleted }) {
-  const current = MODES.some(([m]) => m === mode) ? mode : "profile";
+  const known = MODES.some(([m]) => m === mode);
+  const current = known ? mode : "profile";
+  // the menu lists more of the original's settings pages than this game has
+  const unavailable = mode && !known;
   return (
     <>
       <h2>Settings</h2>
@@ -244,10 +249,17 @@ export function SettingsScreen({ mode, go, onPasswordChanged, onDeleted }) {
         <tbody>
           <tr>
             <td valign="top" width="130px">
-              <ModeMenu modes={MODES} current={current} go={go} screen="settings" />
+              <ModeMenu modes={MODES} current={unavailable ? mode : current} go={go} screen="settings" />
             </td>
             <td valign="top">
-              {current === "profile" ? (
+              {mode === "ticket" ? (
+                <div className="info_box">
+                  Found a bug or have an idea? Report it on{" "}
+                  <a href={ISSUES_URL} target="_blank" rel="noreferrer">GitHub</a>.
+                </div>
+              ) : unavailable ? (
+                <div className="error_box">This page is not available in this game.</div>
+              ) : current === "profile" ? (
                 <ProfileForm go={go} />
               ) : current === "block" ? (
                 <BlockedSenders go={go} />
