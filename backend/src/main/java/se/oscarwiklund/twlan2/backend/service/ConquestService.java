@@ -32,12 +32,15 @@ public class ConquestService {
     private final MarketService market;
     private final se.oscarwiklund.twlan2.backend.service.npc.NpcIntelService npcIntel;
 
+    private final ClaimService claims;
+
     public ConquestService(LiveUpdates live, VillageRepository villages, BuildQueueItemRepository buildQueue, TrainQueueItemRepository trainQueue,
                            UnitStockRepository unitStock, MovementRepository movements, VillageService villageService, NobleService nobles,
                            BuildingRepository buildings, SupportService support, GroupService groups, MarketService market,
                            se.oscarwiklund.twlan2.backend.service.npc.NpcIntelService npcIntel,
-                           ResearchQueueItemRepository researchQueue) {
+                           ResearchQueueItemRepository researchQueue, ClaimService claims) {
         this.live = live;
+        this.claims = claims;
         this.researchQueue = researchQueue;
         this.market = market;
         this.support = support;
@@ -69,6 +72,7 @@ public class ConquestService {
         villageService.settleResources(village);
         groups.dropVillage(village.getId()); // the old owner's groups lose it
         market.dropVillage(village.getId()); // its offers and merchants on the road are gone
+        claims.dropVillage(village.getId());
         npcIntel.dropVillage(village.getId()); // what NPCs knew about it no longer holds
         support.villageConquered(village); // guests go home, the old owner's stationed armies are lost with it
         buildQueue.deleteAll(buildQueue.findByVillageOrderByPositionAsc(village));

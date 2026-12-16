@@ -1,7 +1,11 @@
 import { hashOf } from "../lib/nav";
+import { useQuickbar } from "../lib/quickbar";
+
+// layouts/game.php: only drawn when the player has entries (settings:quickbar).
 export function QuickBar({ go }) {
-  const item = (screen, icon, label) => (
-    <li>
+  const items = useQuickbar();
+  const item = (screen, icon, label, key) => (
+    <li key={key}>
       <span>
         <a href={hashOf(screen)} onClick={(e) => go(e, screen)}>
           {icon && <img src={`/graphic/buildings/${icon}.png`} className="middle" alt="" />} {label}
@@ -9,6 +13,7 @@ export function QuickBar({ go }) {
       </span>
     </li>
   );
+  if (!items.length) return null;
   return (
     <table id="quickbar_outer" align="center" width="100%" cellSpacing="0">
       <tbody>
@@ -21,9 +26,7 @@ export function QuickBar({ go }) {
                   <td className="left" />
                   <td className="main">
                     <ul className="menu quickbar">
-                      {item("building:HEADQUARTERS", "main", "Headquarters")}
-                      {item("train", "barracks", "Recruit")}
-                      {item("place", "place", "Rally point")}
+                      {items.map((q, i) => item(q.screen, q.icon, q.name, i))}
                     </ul>
                   </td>
                   <td className="right" />

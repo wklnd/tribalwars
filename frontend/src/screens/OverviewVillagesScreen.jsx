@@ -6,6 +6,8 @@ import { continentOf } from "../lib/military";
 import { OverviewModeView } from "./OverviewModes";
 import { hashOf, newTabClick, villageHref } from "../lib/nav";
 
+const LS_OV_PAGE_SIZE = "twlan_overview_page_size";
+
 /* Mirrors templates overviewvillages/{header,combined,groups,footer}.php of the original.
    Real behaviour (checked against the running original):
    - modes with a template: combined, groups. Every other mode in the menu (prod, trader, units, commands, incomings, buildings,
@@ -489,6 +491,13 @@ export function OverviewVillagesScreen({ village, mode, go, onRename, onSelectVi
   const setRenamed = (n) => onRename && onRename(n);
   const allVillages = village.myVillages?.length ? village.myVillages : [{ id: village.id, name, x: village.x, y: village.y, populationUsed: village.populationUsed, populationCapacity: village.populationCapacity, farmLevel: levelOf(village, "FARM"), units: village.units }];
   const inGroup = groups ? groups.inGroup(allVillages) : allVillages;
+  const [size, setSize] = useState(() => Math.max(1, parseInt(localStorage.getItem(LS_OV_PAGE_SIZE) ?? "100", 10) || 100));
+  const [sizeInput, setSizeInput] = useState(String(size));
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(inGroup.length / size));
+  const shown = Math.min(page, pages - 1);
+  const pageOf = (list) => list.slice(shown * size, (shown + 1) * size);
+  const pageIn = (rows) => pageOf(groups ? groups.inGroup(rows) : rows);
   return (
     <>
       <input type="hidden" id="overview" value={current} readOnly />
@@ -513,21 +522,33 @@ export function OverviewVillagesScreen({ village, mode, go, onRename, onSelectVi
         <table className="vis" width="100%">
           <tbody>
             <tr>
-              <td align="center" />
+              <td align="center">
+                {pages > 1 && Array.from({ length: pages }, (_, i) =>
+                  i === shown ? (
+                    <strong key={i}> &gt;{i + 1}&lt; </strong>
+                  ) : (
+                    <a key={i} className="paged-nav-item" href="#" onClick={(e) => { e.preventDefault(); setPage(i); }}> [{i + 1}] </a>
+                  ),
+                )}
+              </td>
             </tr>
           </tbody>
         </table>
-        {current === "combined" && <CombinedTable village={village} go={go} name={name} onRename={setRenamed} onSelectVillage={onSelectVillage} rows={inGroup} />}
+        {current === "combined" && <CombinedTable village={village} go={go} name={name} onRename={setRenamed} onSelectVillage={onSelectVillage} rows={pageOf(inGroup)} />}
         {current === "groups" && groups && <GroupsView village={village} go={go} name={name} onRename={setRenamed} groups={groups} villages={allVillages} />}
-        {current === "trader" && <TransportsView village={village} go={go} rows={inGroup} />}
-        {!["combined", "groups", "trader"].includes(current) && <OverviewModeView key={current} mode={current} village={village} go={go} onSelectVillage={onSelectVillage} inGroup={groups?.inGroup} />}
+        {current === "trader" && <TransportsView village={village} go={go} rows={pageOf(inGroup)} />}
+        {!["combined", "groups", "trader"].includes(current) && <OverviewModeView key={current} mode={current} village={village} go={go} onSelectVillage={onSelectVillage} inGroup={pageIn} />}
       </div>
-      <form action={`game.php?village=${village.id}&screen=overview_villages&mode=combined&action=change_page_size0`} method="post" onSubmit={noop}>
+      <form action={`game.php?village=${village.id}&screen=overview_villages&mode=combined&action=change_page_size0`} method="post" onSubmit={(e) => {
+        e.preventDefault();
+        const n = parseInt(sizeInput, 10);
+        if (n >= 1 && n <= 1000) { localStorage.setItem(LS_OV_PAGE_SIZE, String(n)); setSize(n); setPage(0); }
+      }}>
         <table className="vis">
           <tbody>
             <tr>
               <th colSpan="2"> Villages per page </th>
-              <td><input name="page_size" type="text" size="5" defaultValue="5" /></td>
+              <td><input name="page_size" type="text" size="5" value={sizeInput} onChange={(e) => setSizeInput(e.target.value)} /></td>
               <td><input type="submit" value="OK" /></td>
             </tr>
           </tbody>

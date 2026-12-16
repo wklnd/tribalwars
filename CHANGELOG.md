@@ -2,6 +2,15 @@
 
 ## 2026-12-16
 - New world setting caps how developed newly joining computer players are.
+- Automatic backups run once a day and can be turned off with the start option --game.auto-backup-keep=0.
+- Automatic daily backups (the last 7 are kept), a Docker health check, capped Docker logs, and the frontend lint runs in CI.
+- Removed two unused computer-player intel fields.
+- Changing a world's speed now also speeds up (or slows down) builds, recruiting and marches already under way.
+- Computer players now train a paladin and skilled ones aim their catapults.
+- Settings: edit your quick bar; it shows above the village header once it has entries.
+- Map: make noble claims on villages; your tribe sees them on the map and in the popup.
+- Overviews: the Villages per page setting now pages the list.
+- Reports: rename them, sort them into folders, publish a link, forward them to other players, and search on the Filter tab.
 - Fewer achievement popups at once, Beloved Friend can be earned, merchants can be called back within 5 minutes, conquered villages get a rally point.
 - Small fixes: clearer errors on bad requests, warehouse cap in the village editor, no duplicate forum names, passwords need 8 characters, cleaner world/account deletion.
 - Admin panel: open a new round of a world with the same settings.

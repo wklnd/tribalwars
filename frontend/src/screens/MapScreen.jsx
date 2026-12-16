@@ -159,6 +159,11 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
   const [ctxEnabled, setCtxEnabledState] = useState(() => loadSetting("context", true));
   const [popupEnabled, setPopupEnabledState] = useState(() => loadSetting("popup", true));
   const [moraleShown, setMoraleShownState] = useState(() => loadSetting("popup_moral", true));
+  const [claimsShown, setClaimsShownState] = useState(() => loadSetting("popup_reservation", true));
+  const setClaimsShown = (v) => {
+    setClaimsShownState(v);
+    saveSetting("popup_reservation", v);
+  };
   const [favorites, setFavorites] = useState(() => new Set(loadSetting("favorites", [])));
   const [worldOpen, setWorldOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -399,6 +404,23 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
     el.style.top = y - (base.top + st) + "px";
   }, [popup]);
 
+  /* ---- noble claims (villageId -> {player, mine}) ---- */
+  const [claims, setClaims] = useState(null);
+  const takeClaims = (list) => setClaims(new Map(list.map((c) => [c.villageId, c])));
+  useEffect(() => {
+    api.claims().then(takeClaims).catch(() => {});
+  }, [village.worldId]);
+  const toggleClaim = (v) => {
+    const mine = claims?.get(v.id)?.mine;
+    setCtx(null);
+    (mine ? api.unclaim(v.id) : api.claim(v.id))
+      .then((list) => {
+        takeClaims(list);
+        setNotice(mine ? "The noble claim has been deleted." : "The village has been claimed.");
+      })
+      .catch((e) => setNotice(e.message));
+  };
+
   /* ---- context menu ---- */
   const toggleFavorite = (v) => {
     const next = new Set(favorites);
@@ -457,6 +479,9 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
       case "mp_fav":
       case "mp_unfav":
         return toggleFavorite(v);
+      case "mp_lock":
+      case "mp_unlock":
+        return toggleClaim(v);
       case "mp_att":
         return nav(e, `place:${v.id}`);
       case "mp_res":
@@ -479,11 +504,11 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
     if (!ctx) return out;
     const cx = ctx.x * TILE[0] - pos[0] + TILE[0] / 2;
     const cy = ctx.y * TILE[1] - pos[1] + TILE[1] / 2;
-    for (const b of contextButtons(ctx.village, village.id, favorites, farm)) {
+    for (const b of contextButtons(ctx.village, village.id, favorites, farm, claims ? claims.get(ctx.village.id) ?? null : undefined)) {
       out[b.id] = { opacity: 1, display: "block", left: cx + b.dx, top: cy + b.dy };
     }
     return out;
-  }, [ctx, pos, favorites, village.id, farm]);
+  }, [ctx, pos, favorites, village.id, farm, claims]);
 
   /* ---- derived render data ---- */
   const center = getCenter(pos, sizePx);
@@ -494,7 +519,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
   const s0 = [Math.floor(pos[0] / TILE[0] / SUB), Math.floor(pos[1] / TILE[1] / SUB)];
   const s1 = [Math.floor((pos[0] + sizePx[0]) / TILE[0] / SUB), Math.floor((pos[1] + sizePx[1]) / TILE[1] / SUB)];
   for (let sx = s0[0]; sx <= s1[0]; sx++) {
-    for (let sy = s0[1]; sy <= s1[1]; sy++) sectors.push(<MapSector key={`${sx}_${sy}`} sx={sx} sy={sy} vmap={vmap} />);
+    for (let sy = s0[1]; sy <= s1[1]; sy++) sectors.push(<MapSector key={`${sx}_${sy}`} sx={sx} sy={sy} vmap={vmap} claims={claims} />);
   }
 
   const axisY = [];
@@ -536,7 +561,7 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
       className="nowrap"
       style={{ position: "absolute", top: 0, left: 0, minWidth: 150, display: popup && popup.visible ? "block" : "none", zIndex: 19, direction: "ltr" }}
     >
-      {popup && <MapPopupContent village={popup.village} morale={popupMorale(popup.village)} />}
+      {popup && <MapPopupContent village={popup.village} morale={popupMorale(popup.village)} claim={claimsShown ? claims?.get(popup.village.id) : null} />}
     </div>
   );
   const navCell = (dx, dy, img, style) => (
@@ -723,6 +748,8 @@ export function MapScreen({ village, villages, go, focusAt, onAttack }) {
                 setPopupEnabled={setPopupEnabled}
                 moraleShown={moraleShown}
                 setMoraleShown={setMoraleShown}
+                claimsShown={claimsShown}
+                setClaimsShown={setClaimsShown}
                 onToggleWorld={() => setWorldOpen(!worldOpen)}
                 onFocusXY={focusUser}
                 onResizeMap={(n) => {

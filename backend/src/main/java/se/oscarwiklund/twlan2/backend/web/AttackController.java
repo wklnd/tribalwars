@@ -130,6 +130,40 @@ public class AttackController {
         return reportState.markSeen(AccountContext.get().getId(), gameFacade.currentWorld().getId(), request.id());
     }
 
+    public record TitleRequest(String title) {}
+    public record FolderRequest(String name) {}
+    public record MoveRequest(List<Long> ids, Long folderId) {}
+    public record PublishRequest(List<Long> ids, boolean publish) {}
+    public record ForwardRequest(List<Long> ids, String to) {}
+    public record ForwardResult(int forwarded) {}
+
+    private Long me() { return AccountContext.get().getId(); }
+    private Long world() { return gameFacade.currentWorld().getId(); }
+
+    @PutMapping("/api/reports/{id}/title")
+    public ReportStateService.State rename(@PathVariable Long id, @RequestBody TitleRequest r) { return reportState.rename(me(), world(), id, r.title()); }
+
+    @PostMapping("/api/reports/folders")
+    public ReportStateService.State createFolder(@RequestBody FolderRequest r) { return reportState.createFolder(me(), world(), r.name()); }
+
+    @DeleteMapping("/api/reports/folders/{id}")
+    public ReportStateService.State deleteFolder(@PathVariable Long id) { return reportState.deleteFolder(me(), world(), id); }
+
+    @PostMapping("/api/reports/move")
+    public ReportStateService.State move(@RequestBody MoveRequest r) { return reportState.move(me(), world(), r.ids(), r.folderId()); }
+
+    @PostMapping("/api/reports/publish")
+    public ReportStateService.State publish(@RequestBody PublishRequest r) { return reportState.publish(me(), world(), r.ids(), r.publish()); }
+
+    @PostMapping("/api/reports/forward")
+    public ForwardResult forward(@RequestBody ForwardRequest r) {
+        return new ForwardResult(reportState.forward(AccountContext.get(), gameFacade.currentWorld(), r.ids(), r.to()));
+    }
+
+    // Any logged-in player with the link.
+    @GetMapping("/api/reports/public/{token}")
+    public ReportDto publicReport(@PathVariable String token) { return gameFacade.publicReport(token); }
+
     public record DeleteReportsRequest(List<Long> ids) {}
     public record DeleteReportsResult(int deleted) {}
 

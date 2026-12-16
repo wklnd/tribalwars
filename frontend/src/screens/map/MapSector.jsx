@@ -30,7 +30,7 @@ function cmdIcons(v, left, top) {
   ));
 }
 
-export const MapSector = memo(function MapSector({ sx, sy, vmap }) {
+export const MapSector = memo(function MapSector({ sx, sy, vmap, claims }) {
   const x0 = sx * SUB;
   const y0 = sy * SUB;
   const tiles = [];
@@ -59,6 +59,17 @@ export const MapSector = memo(function MapSector({ sx, sy, vmap }) {
             }}
           />
         );
+        const claim = claims?.get(v.id);
+        if (claim) {
+          tiles.push(
+            <img
+              key={`r${tx}_${ty}`}
+              src={`/graphic/map/reserved_${claim.mine ? "player" : "team"}.png`}
+              title={claim.mine ? "claimed by you" : `claimed by ${claim.player}`}
+              style={{ position: "absolute", zIndex: 4, left: left + TILE[0] - 12, top: top + 1, pointerEvents: "none" }}
+            />
+          );
+        }
         if (v.bonus) {
           // a bonus village: its bonus icon (the same sprite as in the overviews) in the tile's bottom-left corner
           tiles.push(

@@ -3,6 +3,7 @@ package se.oscarwiklund.twlan2.backend.web;
 import se.oscarwiklund.twlan2.backend.domain.*;
 import se.oscarwiklund.twlan2.backend.repo.*;
 import se.oscarwiklund.twlan2.backend.service.AuthService;
+import se.oscarwiklund.twlan2.backend.service.ReportStateService;
 import se.oscarwiklund.twlan2.backend.service.BuildService;
 import se.oscarwiklund.twlan2.backend.service.GameSettings;
 import se.oscarwiklund.twlan2.backend.service.InventoryService;
@@ -55,6 +56,7 @@ public class GameFacade {
     private final MailService mailService;
     private final FriendshipRepository friendships;
     private final ReportReadRepository reportReads;
+    private final ReportStateService reportState;
     private final InventoryService inventoryService;
     private final MarketService marketService;
     private final VictoryService victoryService;
@@ -67,8 +69,9 @@ public class GameFacade {
                        PaladinProfileRepository paladinProfileRepository, NobleService nobleService,
                        ResearchService researchService, SupportService supportService, ForumService forumService, MarketService marketService, MailService mailService, VictoryService victoryService,
                        FriendshipRepository friendships, InventoryService inventoryService,
-                       ReportReadRepository reportReads) {
+                       ReportReadRepository reportReads, ReportStateService reportState) {
         this.reportReads = reportReads;
+        this.reportState = reportState;
         this.inventoryService = inventoryService;
         this.victoryService = victoryService;
         this.marketService = marketService;
@@ -405,8 +408,14 @@ public class GameFacade {
         if (ids.size() > MAX_DELETE) throw new IllegalArgumentException("Delete at most " + MAX_DELETE + " reports at a time.");
         List<CombatReport> mine = combatReportRepository.findByIdInAndWorldIdAndAccountId(ids, currentWorld().getId(), me.getId());
         if (!mine.isEmpty()) reportReads.deleteByReportIds(mine.stream().map(CombatReport::getId).toList());
+        if (!mine.isEmpty()) reportState.forget(mine.stream().map(CombatReport::getId).toList());
         combatReportRepository.deleteAll(mine);
         return mine.size();
+    }
+
+    @Transactional(readOnly = true)
+    public ReportDto publicReport(String token) {
+        return reportState.publicReport(token).map(this::toReportDto).orElseThrow(() -> new IllegalArgumentException("This report is not public."));
     }
 
     private ReportDto toReportDto(CombatReport r) {

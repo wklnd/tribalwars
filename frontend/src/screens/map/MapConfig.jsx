@@ -17,6 +17,8 @@ export function MapConfig({
   setPopupEnabled,
   moraleShown,
   setMoraleShown,
+  claimsShown,
+  setClaimsShown,
   onToggleWorld,
   onFocusXY,
   onResizeMap,
@@ -156,7 +158,14 @@ export function MapConfig({
                       {cbRow("map_popup_res", "map_popup_res")}
                       {cbRow("map_popup_pop", "map_popup_pop")}
                       {cbRow("map_popup_trader", "map_popup_trader")}
-                      {cbRow("map_popup_reservation", "map_popup_reservation")}
+                      <tr>
+                        <td>
+                          <input type="checkbox" name="map_popup_reservation" id="map_popup_reservation" checked={!!claimsShown} onChange={(e) => setClaimsShown?.(e.target.checked)} />
+                        </td>
+                        <td>
+                          <label htmlFor="map_popup_reservation">Show reservations</label>
+                        </td>
+                      </tr>
                       <tr>
                         <td>
                           <input

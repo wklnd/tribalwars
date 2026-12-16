@@ -24,4 +24,5 @@ ENV SPRING_DATASOURCE_URL="jdbc:h2:file:/data/twlan2" \
     SPRING_H2_CONSOLE_ENABLED=false
 VOLUME /data
 EXPOSE 8080
+HEALTHCHECK --interval=1m --timeout=10s --start-period=3m CMD curl -fsS http://localhost:8080/api/worlds > /dev/null || exit 1
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
