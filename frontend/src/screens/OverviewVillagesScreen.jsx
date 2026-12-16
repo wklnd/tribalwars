@@ -478,7 +478,7 @@ function TransportsView({ village, go, rows }) {
         </tbody>
       </table>
       <br />
-      <ShipmentsTable shipments={state?.shipments} go={go} title="Merchants on the way" />
+      <ShipmentsTable shipments={state?.shipments} go={go} title="Merchants on the way" act={market.act} />
     </>
   );
 }

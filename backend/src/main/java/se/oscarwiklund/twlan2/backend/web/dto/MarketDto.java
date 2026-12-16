@@ -17,7 +17,8 @@ public final class MarketDto {
     // outgoing = the shipment left one of the viewer's villages; wood/clay/iron is what the merchants carry now.
     public record Shipment(Long id, boolean outgoing, boolean returning, Long originVillageId, String originName, int originX, int originY,
                            Long targetVillageId, String targetName, int targetX, int targetY,
-                           int wood, int clay, int iron, int merchants, Instant departedAt, Instant arrivesAt) {}
+                           int wood, int clay, int iron, int merchants, Instant departedAt, Instant arrivesAt,
+                           Instant cancellableUntil) {}
 
     public record VillageMerchants(Long villageId, String name, int x, int y, int total, int available) {}
 

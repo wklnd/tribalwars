@@ -68,7 +68,7 @@ const Cargo = ({ wood, clay, iron }) => (
     market pages) only that village's are shown, seen from it: its own merchants out and back, and others' coming to it
     (a delivery from another of your villages included); the "available" count next to them is that village's too.
     Without it (the villages overview) every shipment is listed with the own village it belongs to. */
-export function ShipmentsTable({ shipments, go, title = "Merchants on the way", villageId = null }) {
+export function ShipmentsTable({ shipments, go, title = "Merchants on the way", villageId = null, act = null }) {
   const rows = (shipments ?? [])
     .map((s) => (villageId == null ? s : { ...s, outgoing: s.originVillageId === villageId }))
     .filter((s) => villageId == null || ((s.originVillageId === villageId || s.targetVillageId === villageId) && (s.outgoing || !s.returning)));
@@ -104,6 +104,9 @@ export function ShipmentsTable({ shipments, go, title = "Merchants on the way", 
               )}
               <td>
                 <a href={hashOf("info_village:" + otherId)} onClick={(e) => go(e, "info_village:" + otherId)}>{`${s.outgoing ? (s.returning ? "Return from " : "To ") : "From "}${otherName} (${x}|${y})`}</a>
+                {act && s.outgoing && s.cancellableUntil && new Date(s.cancellableUntil) > new Date() && (
+                  <> <a href="#" onClick={(e) => { e.preventDefault(); act(() => api.marketRecall(s.id)); }}>» Cancel</a></>
+                )}
               </td>
               <td><Cargo wood={s.wood} clay={s.clay} iron={s.iron} /></td>
               <td>{s.merchants}</td>
@@ -260,7 +263,7 @@ function SendMode({ village, villages, market, go, presetId }) {
           <input type="submit" className="btn" value="OK" />
         </p>
       </form>
-      <ShipmentsTable shipments={state?.shipments} go={go} villageId={village.id} />
+      <ShipmentsTable shipments={state?.shipments} go={go} villageId={village.id} act={act} />
     </>
   );
 }
@@ -400,7 +403,7 @@ function BuyMode({ village, market, go }) {
         </tbody>
       </table>
       <p>Merchants: <b>{merchants.available}/{merchants.total}</b> — you pay the requested resource and your merchants bring the offered one back.</p>
-      <ShipmentsTable shipments={state?.shipments} go={go} villageId={village.id} />
+      <ShipmentsTable shipments={state?.shipments} go={go} villageId={village.id} act={act} />
     </>
   );
 }
@@ -532,7 +535,7 @@ export function MarketScreen({ village, villages = [], go }) {
           {mode === "send" && <SendMode key={presetId ?? "none"} village={village} villages={villages} market={market} go={go} presetId={presetId} />}
           {mode === "other_offer" && <BuyMode village={village} market={market} go={go} />}
           {mode === "own_offer" && <SellMode market={market} go={go} />}
-          {mode === "traders" && <ShipmentsTable shipments={market.state?.shipments} go={go} title="Transports" villageId={village.id} />}
+          {mode === "traders" && <ShipmentsTable shipments={market.state?.shipments} go={go} title="Transports" villageId={village.id} act={market.act} />}
           {mode === "traders" && market.state && !market.state.shipments.some((s) => s.originVillageId === village.id || (s.targetVillageId === village.id && !s.returning)) && <p>No merchants are on the road.</p>}
         </>
       )}

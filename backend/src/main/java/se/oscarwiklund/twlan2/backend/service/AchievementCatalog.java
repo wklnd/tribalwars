@@ -8,7 +8,7 @@ import java.util.List;
 // shows the target of the level being worked on in place of {n}.
 //
 // Only achievements with a metric can be earned in this game — the others need features TWLAN2 does not have
-// (friends, quests, paladin levels, premium, events, ...) and are listed as unavailable.
+// (quests, paladin levels, premium, events, ...) and are listed as unavailable.
 public final class AchievementCatalog {
 
     public record Def(String key, String category, String group, String name, String description, String icon,
@@ -74,7 +74,7 @@ public final class AchievementCatalog {
         a(SOCIAL, "successful_recruitment", "Successful recruitment", "Invite {n} friend", "dummy", null, 1, 5, 10, 25);
         a(SOCIAL, "mentor", "The mentor", "As a mentor, graduate {n} apprentice", "dummy", null, 1, 3, 5, 8);
         a(SOCIAL, "brothers_in_arms", "Brothers in Arms", "Be a member of the same tribe for {n} consecutive days", "brothers_in_arms", "tribe_days", 30, 60, 180, 360);
-        a(SOCIAL, "beloved_friend", "Beloved Friend", "Make a total of {n} friendships", "beloved_friends", null, 5, 15, 50, 100);
+        a(SOCIAL, "beloved_friend", "Beloved Friend", "Make a total of {n} friendships", "beloved_friends", "friends", 5, 15, 50, 100);
 
         // ---- growth -----------------------------------------------------------------------------------------
         a(GROWTH, "wealth_in_gold", "Wealth comes in gold", "Mint {n} gold coins", "wealth_comes_in_gold", "coins_minted", 50, 500, 5000, 50000);

@@ -200,6 +200,7 @@ export const api = {
   market: () => request("/market"),
   marketSend: (targetVillageId, wood, clay, iron) => request("/market/send", { method: "POST", body: JSON.stringify({ targetVillageId, wood, clay, iron }) }),
   marketCreateOffer: (offer) => request("/market/offers", { method: "POST", body: JSON.stringify(offer) }),
+  marketRecall: (id) => request("/market/transports/" + id + "/recall", { method: "POST" }),
   marketCancelOffer: (id) => request("/market/offers/" + id, { method: "DELETE" }),
   marketAccept: (id, times) => request("/market/offers/" + id + "/accept", { method: "POST", body: JSON.stringify({ times }) }),
 
