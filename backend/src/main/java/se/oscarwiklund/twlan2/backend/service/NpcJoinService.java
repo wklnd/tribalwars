@@ -95,7 +95,7 @@ public class NpcJoinService {
         npc.setNpc(true);
         accounts.save(npc);
         npcProfiles.create(npc, world); // its archetype follows the world's difficulty mix, its skill the world's cap
-        double development = rnd.nextDouble() * 0.4; // fresh joiners start small, like AdminService.createNpcs' own default range
+        double development = rnd.nextDouble() * WorldSettings.number(world, "npcMaxStartDevelopment") / 100.0; // 0 up to the world's cap
         worldService.createVillageFromLayout(world, npc, VillageGenerator.generate(rnd, development), rnd);
     }
 }
