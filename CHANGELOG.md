@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-16
+- Release notes use a generic time zone example.
 - The first world of a new install is called World 1 (was Welt 1).
 New installs start with two worlds (Welt 1 and Speed 1) instead of five.
 New start option --twlan.grant-admin=<name> makes a player admin; the save file's location is printed at startup.

@@ -77,4 +77,4 @@ jobs:
             ```bash
             docker run -d --name twlan2 -p 8080:8080 -v twlan2:/data --restart unless-stopped ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.version }}
             ```
-            Then open http://localhost:8080. Add `-e TZ=Europe/Stockholm` (your time zone) so night and NPC sleep follow your clock. Back up the `twlan2` volume before updating.
+            Then open http://localhost:8080. Add `-e TZ=Area/City` (your time zone) so night and NPC sleep follow your clock. Back up the `twlan2` volume before updating.
