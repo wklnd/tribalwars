@@ -112,5 +112,5 @@
 .daily-day { position: absolute; top: 4px; right: 6px; background: #f4e4bc; padding: 0 6px; font-weight: bold; font-size: 15px; }
 .daily-state { position: absolute; bottom: 4px; right: 6px; color: #f4e4bc; font-weight: bold; }
 .daily-open { position: absolute; bottom: 4px; right: 4px; }
-.daily-tip { display: none; position: absolute; top: 70%; left: 30%; width: 280px; z-index: 10; text-align: left; }
+.daily-tip { display: none; position: absolute; top: 0%; left: 30%; width: 280px; z-index: 10; text-align: left; }
 .daily-chest:hover .daily-tip { display: table; }
