@@ -1,4 +1,4 @@
-# Tests, then builds the Docker image (root Dockerfile) and publishes it to ghcr.io/<owner>/<repo>:
+# Tests, then builds the Docker image (root Dockerfile) and publishes it to ghcr.io/wklnd/tribalwars:
 # every push to main -> :latest, a tag v1.2.3 -> :1.2.3 and :1.2 too, plus a GitHub release. Pull requests only build and test.
 name: Build
 
