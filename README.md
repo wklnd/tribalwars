@@ -33,6 +33,10 @@ The game follows the original Tribal Wars systems and mechanics as closely as pr
 | ![Village overview](docs/screenshots/village.jpg) | ![Map](docs/screenshots/map.jpg)         |
 | **Rally point**                                   | **Ranking**                              |
 | ![Rally point](docs/screenshots/rally-point.jpg)  | ![Ranking](docs/screenshots/ranking.jpg) |
+| **Battle report**                                 | **Tribe forum**                          |
+| ![Battle report](docs/screenshots/battle-report.jpg) | ![Tribe forum](docs/screenshots/tribe-forum.jpg) |
+| **Farm assistant**                                | **Market**                               |
+| ![Farm assistant](docs/screenshots/farm-assistant.jpg) | ![Market](docs/screenshots/market.jpg) |
 
 ![Admin panel](docs/screenshots/admin.png)
 

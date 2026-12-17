@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-17
+- More screenshots in the README.
+
 ## 2026-12-16
 - The first world of a new install is called World 1 (was Welt 1).
 New installs start with two worlds (Welt 1 and Speed 1) instead of five.
