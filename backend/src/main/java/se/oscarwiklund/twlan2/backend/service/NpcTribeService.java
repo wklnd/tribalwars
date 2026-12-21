@@ -47,8 +47,10 @@ public class NpcTribeService {
     }
 
     // Stable per account (derived from the account id) and independent of the other personality traits.
-    static double sociability(Account npc) {
-        return new Random(npc.getId() * 15485863L + 11).nextDouble();
+    static double sociability(Account npc) { return sociability(npc.getId()); }
+
+    static double sociability(long npcId) {
+        return new Random(npcId * 15485863L + 11).nextDouble();
     }
 
     // A minority of NPCs (stable per account, independent of sociability) never join any tribe at all - not
@@ -95,13 +97,20 @@ public class NpcTribeService {
         }
         Instant now = Instant.now();
         List<Account> npcs = new ArrayList<>();
+        Set<Long> npcIds = new HashSet<>(); // every NPC account, awake or not
         for (Account a : accounts.findByNpc(true)) {
+            npcIds.add(a.getId());
             // (asleep: answers the invitation in the morning; retired: stopped playing for good, see NpcRetirement)
             if (livesHere.contains(a.getId()) && rhythm.isAwake(a.getId(), world) && !NpcRetirement.isRetired(a, world, now)) npcs.add(a);
         }
         if (npcs.size() < 2) return;
         Map<Long, Tribe> tribeOf = tribes.tribeByAccount(world);
 
+        try {
+            applications(world, npcs, npcIds, tribeOf, homeVillageOf);
+        } catch (TribeService.TribeException | IllegalArgumentException ignored) {
+            // refused by a rule: the rest of this tick still runs
+        }
         answerInvitations(world, npcs, tribeOf);
         found(world, npcs, tribeOf);
         recruit(world, npcs, tribeOf, homeVillageOf);
@@ -195,6 +204,177 @@ public class NpcTribeService {
             } catch (TribeService.TribeException alreadyInvited) {
                 // it holds an invitation from this tribe already
             }
+        }
+    }
+
+    // ---- applications: the NPCs ask to join, and NPC leaders answer ----------------------------------------------
+
+    private static final String[] APPLICATION_TEXTS = {
+            "Greetings! I would like to join your tribe.",
+            "Hello, I am looking for a tribe and yours caught my eye. May I join?",
+            "I am active, build steadily and defend my allies. Please let me in.",
+            "Request to join your tribe. I will pull my weight.",
+            "Good day! Do you have room for another player?"};
+    // An NPC's application that nobody answered in this long (real time) is taken back, so it can ask someone else.
+    private static final long NPC_APPLICATION_TTL_MS = 12L * 3_600_000L;
+    private static final int MAX_NPC_APPLICATIONS = 2;
+
+    private Map<Long, List<TribeMember>> membersByTribe(World world) {
+        Map<Long, List<TribeMember>> byTribe = new HashMap<>();
+        for (TribeMember m : members.findByWorldId(world.getId())) byTribe.computeIfAbsent(m.getTribeId(), k -> new ArrayList<>()).add(m);
+        return byTribe;
+    }
+
+    private static Long founderOf(List<TribeMember> ms) {
+        if (ms == null) return null;
+        for (TribeMember m : ms) if (m.isFounder()) return m.getAccountId();
+        return null;
+    }
+
+    // How many members an NPC-led tribe wants (same rule as recruit()).
+    private int targetSize(World world, long leaderId) {
+        return Math.min(tribes.memberLimit(world), 3 + (int) (sociability(leaderId) * 9));
+    }
+
+    private void applications(World world, List<Account> npcs, Set<Long> npcIds, Map<Long, Tribe> tribeOf, Map<Long, Village> homeVillageOf) {
+        Map<Long, List<TribeMember>> byTribe = membersByTribe(world);
+        Map<Long, Account> awake = new HashMap<>();
+        for (Account a : npcs) awake.put(a.getId(), a);
+        answerApplications(world, awake, npcIds, byTribe, tribeOf);
+        if (!WorldSettings.bool(world, "npcTribeApply")) return;
+        openNpcTribes(world, awake, byTribe);
+        applyToTribes(world, npcs, npcIds, tribeOf, homeVillageOf, byTribe);
+    }
+
+    // NPC-led tribes take applications (from players and from other NPCs); the NPC leader answers them.
+    private void openNpcTribes(World world, Map<Long, Account> awake, Map<Long, List<TribeMember>> byTribe) {
+        for (Tribe t : tribeRepository.findByWorldId(world.getId())) {
+            if (t.isAllowApply()) continue;
+            Long founder = founderOf(byTribe.get(t.getId()));
+            Account leader = founder == null ? null : awake.get(founder);
+            if (leader == null) continue; // led by a player (their own choice), or the NPC duke is asleep
+            tribes.editRecruitment(leader, world, true, "Applications are welcome. The leader answers them when online.");
+        }
+    }
+
+    // The NPC leader of a tribe answers the applications to it, in its own time: NPC applicants are taken in up to the
+    // tribe's target size, players up to the member limit. A leader who has retired turns everyone down.
+    private void answerApplications(World world, Map<Long, Account> awake, Set<Long> npcIds, Map<Long, List<TribeMember>> byTribe, Map<Long, Tribe> tribeOf) {
+        Map<Long, List<TribeApplication>> pending = new HashMap<>();
+        for (TribeApplication a : tribes.applicationsIn(world)) pending.computeIfAbsent(a.getTribeId(), k -> new ArrayList<>()).add(a);
+        if (pending.isEmpty()) return;
+        int limit = tribes.memberLimit(world);
+        Instant now = Instant.now();
+        for (Map.Entry<Long, List<TribeApplication>> e : pending.entrySet()) {
+            List<TribeMember> ms = byTribe.getOrDefault(e.getKey(), List.of());
+            Long founderId = founderOf(ms);
+            if (founderId == null || !npcIds.contains(founderId)) continue; // a player leads it and answers for themselves
+            Account leader = awake.get(founderId);
+            boolean retired = false;
+            if (leader == null) {
+                leader = accounts.findById(founderId).orElse(null);
+                if (leader == null || !NpcRetirement.isRetired(leader, world, now)) continue; // asleep: answers in the morning
+                retired = true;
+            }
+            int size = ms.size();
+            int target = targetSize(world, founderId);
+            List<TribeApplication> list = new ArrayList<>(e.getValue());
+            list.sort(Comparator.comparing(TribeApplication::getCreatedAt));
+            for (TribeApplication a : list) {
+                if (!retired && rnd.nextDouble() > 0.3) continue; // takes its time
+                boolean room = size < (npcIds.contains(a.getAccountId()) ? target : limit);
+                try {
+                    if (retired || !room) {
+                        tribes.rejectApplication(leader, world, a.getId());
+                    } else {
+                        tribes.acceptApplication(leader, world, a.getId());
+                        size++;
+                        tribeRepository.findById(e.getKey()).ifPresent(t -> tribeOf.put(a.getAccountId(), t));
+                    }
+                } catch (TribeService.TribeException refused) {
+                    // already in a tribe by now, or the tribe filled up: nothing more to do
+                }
+            }
+        }
+    }
+
+    // Unaffiliated NPCs now and then apply to a tribe that has room and takes applications. Prefers tribes near them, and
+    // among those the ones with the most free seats; never sends more applications to a tribe than it has seats for.
+    private void applyToTribes(World world, List<Account> npcs, Set<Long> npcIds, Map<Long, Tribe> tribeOf, Map<Long, Village> homeVillageOf,
+                               Map<Long, List<TribeMember>> byTribe) {
+        int limit = tribes.memberLimit(world);
+        long now = Instant.now().toEpochMilli();
+        Map<Long, Integer> pendingTo = new HashMap<>();
+        Map<Long, Integer> pendingBy = new HashMap<>();
+        Set<String> asked = new HashSet<>();
+        for (TribeApplication a : tribes.applicationsIn(world)) {
+            if (npcIds.contains(a.getAccountId()) && now - a.getCreatedAt().toEpochMilli() > NPC_APPLICATION_TTL_MS) {
+                accounts.findById(a.getAccountId()).ifPresent(npc -> tribes.withdrawApplication(npc, world, a.getTribeId()));
+                continue;
+            }
+            pendingTo.merge(a.getTribeId(), 1, Integer::sum);
+            pendingBy.merge(a.getAccountId(), 1, Integer::sum);
+            asked.add(a.getTribeId() + ":" + a.getAccountId());
+        }
+        List<Tribe> open = new ArrayList<>();
+        Map<Long, Integer> room = new HashMap<>();
+        Map<Long, Long> leaderOf = new HashMap<>();
+        for (Tribe t : tribeRepository.findByWorldId(world.getId())) {
+            if (!t.isAllowApply()) continue;
+            List<TribeMember> ms = byTribe.getOrDefault(t.getId(), List.of());
+            Long founder = founderOf(ms);
+            if (founder == null) continue;
+            int cap = npcIds.contains(founder) ? targetSize(world, founder) : limit;
+            int free = cap - ms.size() - pendingTo.getOrDefault(t.getId(), 0);
+            if (free <= 0) continue;
+            open.add(t);
+            room.put(t.getId(), free);
+            leaderOf.put(t.getId(), founder);
+        }
+        Map<Long, TribeService.Standing> standings = null; // looked up when first needed
+        Map<Long, Integer> required = new HashMap<>();
+        for (Account npc : npcs) {
+            if (open.isEmpty()) return;
+            if (tribeOf.containsKey(npc.getId()) || !joinsTribes(npc)) continue;
+            if (pendingBy.getOrDefault(npc.getId(), 0) >= MAX_NPC_APPLICATIONS) continue;
+            if (rnd.nextDouble() > 0.004 + 0.012 * sociability(npc)) continue; // (per tick, every few seconds)
+            if (standings == null) {
+                standings = tribes.standings(world);
+                for (Tribe t : open) required.put(t.getId(), tribes.requiredPoints(world, t.getId(), standings));
+            }
+            int mine = standings.getOrDefault(npc.getId(), new TribeService.Standing(0, 0, 0)).points();
+            List<Tribe> pool = new ArrayList<>();
+            for (Tribe t : open) {
+                // (only tribes whose point requirement the NPC meets, and not ones it has asked already)
+                if (!asked.contains(t.getId() + ":" + npc.getId()) && required.getOrDefault(t.getId(), 0) <= mine) pool.add(t);
+            }
+            if (pool.isEmpty()) continue;
+            Village here = homeVillageOf.get(npc.getId());
+            if (here == null) {
+                Collections.shuffle(pool, rnd);
+            } else {
+                pool.sort(Comparator.comparingDouble(t -> {
+                    Village v = homeVillageOf.get(leaderOf.get(t.getId()));
+                    return v == null ? Double.MAX_VALUE : distance(here, v);
+                }));
+            }
+            List<Tribe> near = pool.subList(0, Math.min(pool.size(), 5));
+            int total = 0;
+            for (Tribe t : near) total += room.get(t.getId());
+            int roll = rnd.nextInt(total);
+            Tribe pick = near.get(near.size() - 1);
+            for (Tribe t : near) {
+                roll -= room.get(t.getId());
+                if (roll < 0) { pick = t; break; }
+            }
+            try {
+                tribes.apply(npc, world, pick.getId(), APPLICATION_TEXTS[rnd.nextInt(APPLICATION_TEXTS.length)]);
+            } catch (TribeService.TribeException refused) {
+                continue; // (it holds an invitation from that tribe already, say)
+            }
+            pendingBy.merge(npc.getId(), 1, Integer::sum);
+            asked.add(pick.getId() + ":" + npc.getId());
+            if (room.merge(pick.getId(), -1, Integer::sum) <= 0) open.remove(pick);
         }
     }
 

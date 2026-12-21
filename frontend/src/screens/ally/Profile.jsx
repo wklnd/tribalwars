@@ -1,7 +1,7 @@
 /* templates ally/profile.php: the tribe's numbers and description. Used for ally:profile (own tribe) and for
    info_ally:<id> / info_ally:t_<tag> — the original has no working info_ally page (its links say "page couldn't be
    found"), so that page is this same profile plus the member list. */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { BB } from "../../lib/bbcode";
 import { PlayerLink, thousands } from "./common";
@@ -100,10 +100,53 @@ export function TribeProfile({ tribe, description, members, own, go, homepage, i
   );
 }
 
+/** The "apply" box under another tribe's profile: the form, or what has happened to the viewer's application. */
+function ApplyBox({ profile, reload }) {
+  const [text, setText] = useState(profile.applyTemplate ?? "");
+  const [error, setError] = useState(null);
+  const act = (fn) => fn().then(reload).catch((e) => setError(e.message));
+  if (profile.invited) return <p>This tribe has invited you. Accept the invitation on the Tribe page.</p>;
+  if (profile.applied) {
+    return (
+      <p>
+        You have applied to this tribe and are waiting for an answer.{" "}
+        <a href="#" onClick={(e) => { e.preventDefault(); act(() => api.tribeWithdrawApplication(profile.tribe.id)); }}>Withdraw application</a>
+      </p>
+    );
+  }
+  const asks = profile.requiredPoints > 0 && (
+    <p>This tribe asks for at least {thousands(profile.requiredPoints)} points to join. You have {thousands(profile.yourPoints)}.</p>
+  );
+  if (!profile.canApply) return asks || null;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); setError(null); act(() => api.tribeApply(profile.tribe.id, text)); }}>
+      {error && <font color="red">{error}</font>}
+      {asks}
+      <table className="vis" width="100%">
+        <tbody>
+          <tr>
+            <th>Apply to this tribe</th>
+          </tr>
+          <tr>
+            <td>
+              <textarea value={text} maxLength={2000} rows={6} style={{ width: "98%" }} onChange={(e) => setText(e.target.value)} />
+            </td>
+          </tr>
+          <tr>
+            <td><input className="btn" type="submit" value="Apply" /></td>
+          </tr>
+        </tbody>
+      </table>
+    </form>
+  );
+}
+
 /** screen=info_ally: any tribe of the world by id (`info_ally:5`) or tag (`info_ally:t_WLF`), with its member list. */
 export function InfoAllyScreen({ id, go }) {
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState(null);
+  const [version, setVersion] = useState(0); // bumped after an application is sent or withdrawn
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
     let alive = true;
@@ -118,7 +161,7 @@ export function InfoAllyScreen({ id, go }) {
       : Promise.resolve(id);
     resolve.then((tid) => api.tribeProfile(tid)).then((p) => alive && setProfile(p)).catch((e) => alive && setError(e.message));
     return () => { alive = false; };
-  }, [id]);
+  }, [id, version]);
 
   if (error) return <div className="error_box">{error}</div>;
   if (!profile) return <p>Loading…</p>;
@@ -143,6 +186,8 @@ export function InfoAllyScreen({ id, go }) {
           ))}
         </tbody>
       </table>
+      <br />
+      <ApplyBox profile={profile} reload={reload} />
     </>
   );
 }

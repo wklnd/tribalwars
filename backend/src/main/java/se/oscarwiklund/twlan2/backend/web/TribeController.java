@@ -102,6 +102,32 @@ public class TribeController {
         return state();
     }
 
+    public record ApplyRequest(String text) {}
+
+    @PostMapping("/api/tribes/{id}/apply")
+    public State apply(@PathVariable Long id, @RequestBody ApplyRequest request) {
+        tribes.apply(me(), gameFacade.currentWorld(), id, request.text());
+        return state();
+    }
+
+    @PostMapping("/api/tribes/{id}/apply/withdraw")
+    public State withdrawApplication(@PathVariable Long id) {
+        tribes.withdrawApplication(me(), gameFacade.currentWorld(), id);
+        return state();
+    }
+
+    @PostMapping("/api/tribe/applications/{id}/accept")
+    public State acceptApplication(@PathVariable Long id) {
+        tribes.acceptApplication(me(), gameFacade.currentWorld(), id);
+        return state();
+    }
+
+    @PostMapping("/api/tribe/applications/{id}/reject")
+    public State rejectApplication(@PathVariable Long id) {
+        tribes.rejectApplication(me(), gameFacade.currentWorld(), id);
+        return state();
+    }
+
     @PostMapping("/api/tribe/leave")
     public State leave() {
         tribes.leave(me(), gameFacade.currentWorld());

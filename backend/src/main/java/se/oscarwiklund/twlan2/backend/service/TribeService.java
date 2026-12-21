@@ -30,6 +30,10 @@ public class TribeService {
     public record Standing(int points, int villages, int rank) {}
 
     public static final int EVENTS_PER_PAGE = 10;
+    // How many unanswered applications one player may have out at the same time.
+    public static final int MAX_PENDING_APPLICATIONS = 5;
+    // From this many members on, an NPC-led tribe asks applicants for points (see requiredPoints).
+    public static final int REQUIREMENT_MIN_MEMBERS = 5;
     private static final int MAX_TEXT = 4000;
 
     private final LiveUpdates live;
@@ -37,6 +41,7 @@ public class TribeService {
     private final TribeRepository tribes;
     private final TribeMemberRepository members;
     private final TribeInvitationRepository invitations;
+    private final TribeApplicationRepository applications;
     private final TribeEventRepository events;
     private final TribeRelationRepository relations;
     private final AccountRepository accounts;
@@ -46,7 +51,7 @@ public class TribeService {
     private final ApplicationEventPublisher publisher;
 
     public TribeService(LiveUpdates live, WorldPoints worldPoints, TribeRepository tribes, TribeMemberRepository members, TribeInvitationRepository invitations,
-                        TribeEventRepository events, TribeRelationRepository relations, AccountRepository accounts,
+                        TribeApplicationRepository applications, TribeEventRepository events, TribeRelationRepository relations, AccountRepository accounts,
                         VillageRepository villages, BuildingRepository buildings, AchievementCounterRepository counters,
                         ApplicationEventPublisher publisher) {
         this.live = live;
@@ -54,6 +59,7 @@ public class TribeService {
         this.tribes = tribes;
         this.members = members;
         this.invitations = invitations;
+        this.applications = applications;
         this.events = events;
         this.relations = relations;
         this.accounts = accounts;
@@ -235,7 +241,7 @@ public class TribeService {
     public State state(Account viewer, World world, int start) {
         List<ReceivedInvitation> mine = receivedInvitations(viewer, world);
         Optional<TribeMember> membership = membership(viewer, world);
-        if (membership.isEmpty()) return new State(null, null, List.of(), List.of(), 0, List.of(), mine, List.of(), memberLimit(world));
+        if (membership.isEmpty()) return new State(null, null, List.of(), List.of(), 0, List.of(), mine, List.of(), memberLimit(world), List.of(), myApplications(viewer, world));
         TribeMember me = membership.get();
         Tribe tribe = tribes.findById(me.getTribeId()).orElseThrow();
         Row row = row(tribe.getId(), world);
@@ -246,7 +252,28 @@ public class TribeService {
         }
         return new State(own(tribe, row), new Me(viewer.getId(), permissionKeys(me), me.isFounder(), me.isLeader()),
                 memberRows(tribe, world), eventRows(page), (int) events.countByTribeId(tribe.getId()), sent, mine,
-                relationRows(tribe.getId()), memberLimit(world));
+                relationRows(tribe.getId()), memberLimit(world), me.has(TribeRole.INVITE) ? applicationRows(tribe, world) : List.of(), List.of());
+    }
+
+    private List<Application> applicationRows(Tribe tribe, World world) {
+        List<TribeApplication> list = applications.findByTribeIdOrderByCreatedAtDesc(tribe.getId());
+        if (list.isEmpty()) return List.of();
+        Map<Long, Standing> standings = standings(world);
+        List<Application> out = new ArrayList<>();
+        for (TribeApplication a : list) {
+            accounts.findById(a.getAccountId()).ifPresent(p -> out.add(new Application(a.getId(), p.getId(), p.getUsername(), p.isNpc(),
+                    standings.getOrDefault(p.getId(), new Standing(0, 0, 0)).points(), a.getText(), a.getCreatedAt())));
+        }
+        return out;
+    }
+
+    private List<MyApplication> myApplications(Account viewer, World world) {
+        List<MyApplication> out = new ArrayList<>();
+        if (viewer == null) return out;
+        for (TribeApplication a : applications.findByWorldIdAndAccountIdOrderByCreatedAtDesc(world.getId(), viewer.getId())) {
+            tribes.findById(a.getTribeId()).ifPresent(t -> out.add(new MyApplication(a.getId(), t.getId(), t.getName(), t.getTag(), a.getCreatedAt())));
+        }
+        return out;
     }
 
     private List<ReceivedInvitation> receivedInvitations(Account viewer, World world) {
@@ -284,7 +311,15 @@ public class TribeService {
     public Profile profile(Long tribeId, Account viewer, World world) {
         Tribe t = tribes.findById(tribeId).filter(x -> world.getId().equals(x.getWorldId())).orElseThrow(() -> new TribeException("Tribe not found"));
         boolean own = membership(viewer, world).map(m -> m.getTribeId().equals(tribeId)).orElse(false);
-        return new Profile(row(tribeId, world), t.getDescription(), t.getHomepage(), t.getIrc(), t.getCreatedAt(), own, memberRows(t, world));
+        boolean free = viewer != null && membership(viewer, world).isEmpty();
+        boolean full = members.findByTribeId(tribeId).size() >= memberLimit(world);
+        boolean applied = viewer != null && applications.findByTribeIdAndAccountId(tribeId, viewer.getId()).isPresent();
+        boolean invited = viewer != null && invitations.findByTribeIdAndAccountId(tribeId, viewer.getId()).isPresent();
+        int required = free && t.isAllowApply() ? requiredPoints(world, tribeId, null) : 0;
+        int mine = required > 0 ? standings(world).getOrDefault(viewer.getId(), new Standing(0, 0, 0)).points() : 0;
+        boolean canApply = free && t.isAllowApply() && !full && !applied && !invited && mine >= required;
+        return new Profile(row(tribeId, world), t.getDescription(), t.getHomepage(), t.getIrc(), t.getCreatedAt(), own, memberRows(t, world),
+                canApply, applied, invited, t.isAllowApply() ? t.getApplyTemplate() : "", required, mine);
     }
 
     // ---- actions -------------------------------------------------------------------------------------------------
@@ -396,7 +431,7 @@ public class TribeService {
         join(account, world, t);
     }
 
-    // Also clears the account's other invitations.
+    // Also clears the account's other invitations and applications.
     @Transactional(noRollbackFor = TribeException.class) // NPCs try things that may be refused
     public void join(Account account, World world, Tribe tribe) {
         requirePlayer(account, world);
@@ -407,6 +442,7 @@ public class TribeService {
         m.setAccountId(account.getId());
         members.save(m);
         invitations.deleteByWorldIdAndAccountId(world.getId(), account.getId());
+        applications.deleteByWorldIdAndAccountId(world.getId(), account.getId());
         log(tribe.getId(), 13, account.getId(), null, null);
     }
 
@@ -417,6 +453,93 @@ public class TribeService {
         invitations.delete(i);
         log(i.getTribeId(), 14, account.getId(), null, null);
     }
+
+    // The points an applicant needs for a tribe led by an NPC: the average points of the weaker half of its members, times the
+    // world's percentage. 0 when there is no requirement (switched off, led by a player, or fewer than REQUIREMENT_MIN_MEMBERS
+    // members). `standingsOrNull` saves a lookup when the caller has the standings already.
+    @Transactional(readOnly = true)
+    public int requiredPoints(World world, Long tribeId, Map<Long, Standing> standingsOrNull) {
+        if (!WorldSettings.bool(world, "npcTribeRequirements")) return 0;
+        double percent = WorldSettings.number(world, "npcTribeRequirementPercent");
+        if (percent <= 0) return 0;
+        List<TribeMember> ms = members.findByTribeId(tribeId);
+        if (ms.size() < REQUIREMENT_MIN_MEMBERS) return 0;
+        Account founder = null;
+        for (TribeMember m : ms) if (m.isFounder()) founder = accounts.findById(m.getAccountId()).orElse(null);
+        if (founder == null || !founder.isNpc()) return 0; // a player leads it (or nobody): they decide for themselves
+        Map<Long, Standing> st = standingsOrNull != null ? standingsOrNull : standings(world);
+        List<Integer> points = new ArrayList<>();
+        for (TribeMember m : ms) points.add(st.getOrDefault(m.getAccountId(), new Standing(0, 0, 0)).points());
+        Collections.sort(points);
+        List<Integer> weaker = points.subList(0, points.size() / 2);
+        double average = weaker.stream().mapToInt(Integer::intValue).average().orElse(0);
+        return (int) Math.round(average * percent / 100.0);
+    }
+
+    // ---- applications: the player's side of "join", for tribes that allow them -------------------------------------
+
+    @Transactional(noRollbackFor = TribeException.class) // NPCs try things that may be refused
+    public void apply(Account account, World world, Long tribeId, String rawText) {
+        requirePlayer(account, world);
+        if (membership(account, world).isPresent()) throw new TribeException("You already belong to a tribe");
+        Tribe t = tribes.findById(tribeId).filter(x -> world.getId().equals(x.getWorldId())).orElseThrow(() -> new TribeException("Tribe not found"));
+        if (!t.isAllowApply()) throw new TribeException("This tribe does not accept applications.");
+        if (members.findByTribeId(t.getId()).size() >= memberLimit(world)) throw new TribeException("This tribe is full");
+        if (invitations.findByTribeIdAndAccountId(t.getId(), account.getId()).isPresent()) throw new TribeException("This tribe has already invited you: accept the invitation instead.");
+        if (applications.findByTribeIdAndAccountId(t.getId(), account.getId()).isPresent()) throw new TribeException("You have already applied to this tribe.");
+        int required = requiredPoints(world, t.getId(), null);
+        if (required > 0) {
+            int mine = standings(world).getOrDefault(account.getId(), new Standing(0, 0, 0)).points();
+            if (mine < required) throw new TribeException("This tribe asks for at least " + required + " points to join (you have " + mine + ").");
+        }
+        if (applications.findByWorldIdAndAccountIdOrderByCreatedAtDesc(world.getId(), account.getId()).size() >= MAX_PENDING_APPLICATIONS) {
+            throw new TribeException("You can have at most " + MAX_PENDING_APPLICATIONS + " open applications: withdraw one first.");
+        }
+        TribeApplication a = new TribeApplication();
+        a.setTribeId(t.getId());
+        a.setWorldId(world.getId());
+        a.setAccountId(account.getId());
+        a.setText(clean(rawText, 2000));
+        applications.save(a);
+        if (live.listening()) tellTribe(t.getId(), account.getId(), null);
+    }
+
+    // The applicant takes it back.
+    @Transactional(noRollbackFor = TribeException.class) // NPCs try things that may be refused
+    public void withdrawApplication(Account account, World world, Long tribeId) {
+        TribeApplication a = applications.findByTribeIdAndAccountId(tribeId, account.getId()).filter(x -> world.getId().equals(x.getWorldId()))
+                .orElseThrow(() -> new TribeException("No such application"));
+        applications.delete(a);
+        if (live.listening()) tellTribe(tribeId, account.getId(), null);
+    }
+
+    // Takes the applicant into the tribe, as if they had accepted an invitation.
+    @Transactional(noRollbackFor = TribeException.class) // NPCs try things that may be refused
+    public void acceptApplication(Account actor, World world, Long applicationId) {
+        TribeMember me = require(actor, world, TribeRole.INVITE);
+        TribeApplication a = applications.findById(applicationId).filter(x -> x.getTribeId().equals(me.getTribeId())).orElseThrow(() -> new TribeException("No such application"));
+        Account applicant = accounts.findById(a.getAccountId()).orElse(null);
+        if (applicant == null || membership(applicant, world).isPresent()) {
+            applications.delete(a);
+            throw new TribeException("This player already belongs to a tribe.");
+        }
+        join(applicant, world, tribes.findById(me.getTribeId()).orElseThrow());
+    }
+
+    @Transactional(noRollbackFor = TribeException.class) // NPCs try things that may be refused
+    public void rejectApplication(Account actor, World world, Long applicationId) {
+        TribeMember me = require(actor, world, TribeRole.INVITE);
+        TribeApplication a = applications.findById(applicationId).filter(x -> x.getTribeId().equals(me.getTribeId())).orElseThrow(() -> new TribeException("No such application"));
+        applications.delete(a);
+        if (live.listening()) tellTribe(me.getTribeId(), null, a.getAccountId());
+    }
+
+    // The players who currently have an application with this tribe (NPC leaders answer these).
+    @Transactional(readOnly = true)
+    public List<TribeApplication> applicationsTo(Long tribeId) { return applications.findByTribeIdOrderByCreatedAtDesc(tribeId); }
+
+    @Transactional(readOnly = true)
+    public List<TribeApplication> applicationsIn(World world) { return applications.findByWorldId(world.getId()); }
 
     @Transactional(noRollbackFor = TribeException.class) // NPCs try things that may be refused
     public void leave(Account account, World world) {
@@ -537,6 +660,7 @@ public class TribeService {
         publisher.publishEvent(new TribeDisbanded(world.getId(), tribeId));
         members.deleteByTribeId(tribeId);
         invitations.deleteByTribeId(tribeId);
+        applications.deleteByTribeId(tribeId);
         events.deleteByTribeId(tribeId);
         relations.deleteByTribeId(tribeId);
         relations.deleteByOtherTribeId(tribeId);
@@ -634,6 +758,7 @@ public class TribeService {
         }
         members.deleteByWorldId(worldId);
         invitations.deleteByWorldId(worldId);
+        applications.deleteByWorldId(worldId);
         tribes.deleteByWorldId(worldId);
     }
 
@@ -642,6 +767,7 @@ public class TribeService {
     public void deleteAccountData(Account account) {
         for (TribeMember m : members.findByAccountId(account.getId())) dropMember(m, account);
         invitations.deleteByAccountId(account.getId());
+        applications.deleteByAccountId(account.getId());
     }
 
     // Called when the account lost its last village in the world; no-op if it has no tribe membership there.
@@ -649,6 +775,7 @@ public class TribeService {
     public void leaveWorld(Account account, World world) {
         membership(account, world).ifPresent(m -> dropMember(m, account));
         invitations.deleteByWorldIdAndAccountId(world.getId(), account.getId());
+        applications.deleteByWorldIdAndAccountId(world.getId(), account.getId());
     }
 
     // Takes a member out without their say: the last one closes the tribe, a lone duke hands the crown to the oldest member.

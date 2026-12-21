@@ -1,7 +1,7 @@
 /* templates ally/invite.php (menu name "Recruitment"): pending invitations and the invite form. */
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api } from "../../api";
-import { PlayerLink, eventDate } from "./common";
+import { PlayerLink, eventDate, thousands } from "./common";
 
 export function Invite({ state, run, go }) {
   const [name, setName] = useState("");
@@ -11,6 +11,44 @@ export function Invite({ state, run, go }) {
         <tbody>
           <tr>
             <td width="45%" valign="top">
+              {state.tribe.allowApply || state.applications.length > 0 ? (
+                <>
+                  <table width="400" className="vis">
+                    <tbody>
+                      <tr>
+                        <th colSpan="4">Applications</th>
+                      </tr>
+                      {state.applications.length === 0 && (
+                        <tr>
+                          <td colSpan="4">No open applications.</td>
+                        </tr>
+                      )}
+                      {state.applications.map((a) => {
+                        const [day, time] = eventDate(a.at);
+                        return (
+                          <Fragment key={a.id}>
+                            <tr>
+                              <td><PlayerLink name={a.player} go={go} /></td>
+                              <td>{thousands(a.points)} points</td>
+                              <td>{day} {time}</td>
+                              <td>
+                                <a className="btn" href="#" onClick={(e) => { e.preventDefault(); run(() => api.tribeAcceptApplication(a.id)); }}>Accept</a>{" "}
+                                <a className="btn" href="#" onClick={(e) => { e.preventDefault(); run(() => api.tribeRejectApplication(a.id)); }}>Reject</a>
+                              </td>
+                            </tr>
+                            {a.text && (
+                              <tr>
+                                <td colSpan="4" style={{ whiteSpace: "pre-wrap" }}>{a.text}</td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <br />
+                </>
+              ) : null}
               <table width="400" className="vis">
                 <tbody>
                   <tr>

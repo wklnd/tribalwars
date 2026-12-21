@@ -73,6 +73,9 @@ public final class WorldSettings {
         add("loyaltyIncrease", "Loyalty increase per hour", "Nobles", "number", "1", null, 0.0, 100.0, true, "Loyalty regrown per hour (multiplied by the world speed).");
         add("npcTribes", "NPC tribes", "Tribes", "boolean", "true", true, "NPC players found tribes, recruit each other, set relations to other tribes and now and then invite you.");
         add("npcMarket", "NPC market", "Market", "boolean", "true", true, "NPC villages with a market post trade offers you can accept, and now and then fill fair offers you made.");
+        add("npcTribeApply", "NPC tribe applications", "Tribes", "boolean", "true", true, "Unaffiliated NPC players apply to tribes that have room, including yours if it accepts applications. NPC-led tribes accept applications too and their leader answers them.");
+        add("npcTribeRequirements", "NPC tribe point requirement", "Tribes", "boolean", "true", true, "NPC-led tribes with 5 or more members only take applicants with enough points: the average points of the weaker half of their members, times the percentage below.");
+        add("npcTribeRequirementPercent", "Point requirement (%)", "Tribes", "number", "100", null, 0.0, 300.0, true, "How much of that average an applicant needs: 100 = as many points, 50 = half as many. 0 turns the requirement off.");
         add("tribeMemberLimit", "Tribe member limit", "Tribes", "number", "15", null, 1.0, 1000.0, true, "How many players a tribe may have.");
         add("mapSize", "Map size", "Map", "number", "1000", null, 100.0, 5000.0, true, "Bounds village coordinates to 1..size-2 around the centre (500|500).");
         add("mapDensity", "Map density", "Map", "number", "2.5", null, 0.1, 100.0, true, "How tightly villages are packed around the centre, relative to the default (2.5 reproduces the original density; higher packs tighter). Exact original formula not discoverable (compiled game).");

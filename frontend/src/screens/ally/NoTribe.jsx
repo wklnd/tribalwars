@@ -13,7 +13,7 @@ export function NoTribe({ state, run, go, error, village }) {
   return (
     <>
       <h2>Tribe</h2>
-      <p>To join a tribe, you must have an invitation from that tribe.</p>
+      <p>To join a tribe, you must have an invitation from that tribe, or apply to one that accepts applications (open its profile from the tribe ranking).</p>
       <table width="100%">
         <tbody>
           <tr>
@@ -33,6 +33,24 @@ export function NoTribe({ state, run, go, error, village }) {
                 </tbody>
               </table>{" "}
               <br />
+              {state.myApplications.length > 0 && (
+                <>
+                  <table width="100%" className="vis">
+                    <tbody>
+                      <tr>
+                        <th colSpan="2">Your applications</th>
+                      </tr>
+                      {state.myApplications.map((a) => (
+                        <tr key={a.id}>
+                          <td><TribeLink id={a.tribeId} tag={a.tribeName} go={go} /></td>
+                          <td align="center"><a href="#" onClick={(e) => { e.preventDefault(); run(() => api.tribeWithdrawApplication(a.tribeId)); }}>Withdraw</a></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <br />
+                </>
+              )}
               <form method="post" action={`game.php?village=${village.id}&screen=ally&action=create`} onSubmit={submit}>
                 <table width="100%" className="vis">
                   <tbody>
