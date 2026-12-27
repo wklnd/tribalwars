@@ -4,10 +4,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { BB } from "../../lib/bbcode";
+import { TribeLogoImage } from "./TribeLogoImage";
 import { PlayerLink, thousands } from "./common";
 import { hashOf } from "../../lib/nav";
 
-export function TribeProfile({ tribe, description, members, own, go, homepage, irc }) {
+export function TribeProfile({ tribe, description, members, own, go, homepage, irc, logoRevision = tribe.logoRevision }) {
   const best40 = (members ?? []).slice().sort((a, b) => b.points - a.points).slice(0, 40).reduce((s, m) => s + m.points, 0);
   return (
     <div id="ally_content">
@@ -82,6 +83,22 @@ export function TribeProfile({ tribe, description, members, own, go, homepage, i
               </table>
             </td>
             <td valign="top">
+              {logoRevision && (
+                <table width="300" className="vis" style={{ marginBottom: 6 }}>
+                  <tbody>
+                    <tr>
+                      <th>Coat of arms</th>
+                    </tr>
+                    <tr>
+                      <td>
+                        <div style={{ display: "flex", justifyContent: "center", padding: "4px 0" }}>
+                          <TribeLogoImage id={tribe.id} revision={logoRevision} name={tribe.name} />
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              )}
               <table width="300" className="vis">
                 <tbody>
                   <tr>
@@ -169,7 +186,7 @@ export function InfoAllyScreen({ id, go }) {
     <>
       <h2>{profile.tribe.name}</h2>
       <TribeProfile tribe={profile.tribe} description={profile.description} members={profile.members} own={profile.own} go={go}
-        homepage={profile.homepage} irc={profile.irc} />
+        homepage={profile.homepage} irc={profile.irc} logoRevision={profile.logoRevision} />
       <table className="vis" width="100%">
         <tbody>
           <tr>

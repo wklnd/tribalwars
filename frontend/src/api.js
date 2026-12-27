@@ -206,6 +206,24 @@ export const api = {
   tribeProperties: (body) => request("/tribe/properties", { method: "PUT", body: JSON.stringify(body) }),
   tribeRecruitment: (allowApply, template) => request("/tribe/recruitment", { method: "PUT", body: JSON.stringify({ allowApply, template }) }),
   tribeDescription: (text) => request("/tribe/description", { method: "PUT", body: JSON.stringify({ text }) }),
+  uploadTribeLogo: (file) => {
+    const body = new FormData();
+    body.append("image", file);
+    const headers = requestHeaders();
+    delete headers["Content-Type"]; // fetch supplies the multipart boundary.
+    return request("/tribe/logo", { method: "POST", headers, body }).catch((err) => {
+      if (err.status === 413) err.message = "The logo must be no larger than 256 KiB.";
+      throw err;
+    });
+  },
+  removeTribeLogo: () => request("/tribe/logo", { method: "DELETE" }),
+  tribeLogo: async (id, signal) => {
+    const res = await fetch(BASE + "/tribes/" + encodeURIComponent(id) + "/logo", {
+      headers: requestHeaders(), signal, cache: "no-store",
+    });
+    if (!res.ok) throw new Error("Could not load the tribe logo.");
+    return res.blob();
+  },
   tribeAnnouncement: (text) => request("/tribe/announcement", { method: "PUT", body: JSON.stringify({ text }) }),
   tribeAddRelation: (tag, kind) => request("/tribe/relations", { method: "POST", body: JSON.stringify({ tag, kind }) }),
   tribeEndRelation: (tribeId) => request("/tribe/relations/" + tribeId, { method: "DELETE" }),

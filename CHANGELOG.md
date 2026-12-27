@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-28
+- Tribe founders and leaders can upload a coat of arms to display on the tribe profile.
+
 ## 2026-12-21
 - Tribes that allow applications can now be joined by applying from a tribe's profile; applicants can withdraw, and members with invite rights accept or reject them on the Recruitment page.
 - Computer players now apply to tribes with room, and NPC-led tribes answer applications and can require a configurable share of their weaker members' points.

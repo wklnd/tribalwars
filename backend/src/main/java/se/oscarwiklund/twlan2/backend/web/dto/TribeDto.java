@@ -16,7 +16,7 @@ public final class TribeDto {
     // canApply: the viewer has no tribe and this one takes applications and has room; applied / invited: the viewer
     // already did (or was invited), so the page shows that instead of the form. applyTemplate is the tribe's suggested text.
     public record Profile(Row tribe, String description, String homepage, String irc, Instant createdAt, boolean own,
-                          List<MemberRow> members, boolean canApply, boolean applied, boolean invited, String applyTemplate,
+                          List<MemberRow> members, String logoRevision, boolean canApply, boolean applied, boolean invited, String applyTemplate,
                           int requiredPoints, int yourPoints) {}
 
     public record MemberRow(Long id, String name, int rank, int points, int globalRank, int villages, List<String> roles,
@@ -39,7 +39,7 @@ public final class TribeDto {
 
     public record Own(Long id, String name, String tag, String description, String announcement, String homepage, String irc,
                       boolean allowApply, String applyTemplate, int members, int points, int rank, int villages,
-                      int pointsPerPlayer, int pointsPerVillage, long kills, Instant createdAt) {}
+                      int pointsPerPlayer, int pointsPerVillage, long kills, Instant createdAt, String logoRevision) {}
 
     // tribe is null when the viewer belongs to none (then only myInvitations matters).
     // events is one page of the overview log (eventsTotal rows overall, 10 per page).

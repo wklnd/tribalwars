@@ -8,6 +8,13 @@ import se.oscarwiklund.twlan2.backend.service.WarService;
 import se.oscarwiklund.twlan2.backend.web.dto.TribeDto;
 import se.oscarwiklund.twlan2.backend.web.dto.TribeDto.*;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
+import se.oscarwiklund.twlan2.backend.service.TribeLogoImages;
+
+import java.io.IOException;
 
 import java.util.List;
 
@@ -155,6 +162,37 @@ public class TribeController {
     @PutMapping("/api/tribe/properties")
     public State properties(@RequestBody PropertiesRequest r) {
         tribes.editProperties(me(), gameFacade.currentWorld(), r.name(), r.tag(), r.homepage(), r.irc());
+        return state();
+    }
+
+    // Keep this under the same authenticated API and world context as the tribe profile.
+    @GetMapping("/api/tribes/{id}/logo")
+    public ResponseEntity<byte[]> logo(@PathVariable Long id) {
+        me();
+        return tribes.logo(id, gameFacade.currentWorld())
+                .map(png -> ResponseEntity.ok().contentType(MediaType.IMAGE_PNG)
+                        .cacheControl(CacheControl.noStore())
+                        .header("X-Content-Type-Options", "nosniff").body(png))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @PostMapping(value = "/api/tribe/logo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public State uploadLogo(@RequestParam("image") MultipartFile image) {
+        var actor = me();
+        if (image.isEmpty() || image.getSize() > TribeLogoImages.MAX_BYTES) {
+            throw new IllegalArgumentException("Choose an image no larger than 256 KiB.");
+        }
+        try {
+            tribes.updateLogo(actor, gameFacade.currentWorld(), image.getBytes());
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("The uploaded image could not be read.");
+        }
+        return state();
+    }
+
+    @DeleteMapping("/api/tribe/logo")
+    public State removeLogo() {
+        tribes.removeLogo(me(), gameFacade.currentWorld());
         return state();
     }
 
