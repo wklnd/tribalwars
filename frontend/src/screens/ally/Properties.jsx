@@ -2,8 +2,9 @@
 import { useRef, useState } from "react";
 import { api } from "../../api";
 import { BB, BBToolbar } from "../../lib/bbcode";
+import { TribeLogoImage } from "./TribeLogoImage";
 
-export function Properties({ state, run, go, setInfo }) {
+export function Properties({ state, run, go }) {
   const { tribe, me } = state;
   const isFounder = me.permissions.includes("found");
   const [name, setName] = useState(tribe.name);
@@ -16,6 +17,35 @@ export function Properties({ state, run, go, setInfo }) {
   const [editing, setEditing] = useState(false);
   const [preview, setPreview] = useState(null);
   const area = useRef(null);
+  const logoInput = useRef(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [logoStatus, setLogoStatus] = useState("");
+
+  const uploadLogo = async (e) => {
+    e.preventDefault();
+    const file = logoInput.current?.files?.[0];
+    if (!file || !isFounder || logoBusy) return;
+    if (file.size > 256 * 1024) {
+      setLogoStatus("The logo must be no larger than 256 KiB.");
+      return;
+    }
+    setLogoBusy(true);
+    setLogoStatus("");
+    try {
+      if (await run(() => api.uploadTribeLogo(file))) {
+        if (logoInput.current) logoInput.current.value = "";
+        setLogoStatus("Logo saved.");
+      }
+    } finally { setLogoBusy(false); }
+  };
+  const removeLogo = async () => {
+    if (!isFounder || logoBusy || !window.confirm("Remove the current tribe logo?")) return;
+    setLogoBusy(true);
+    setLogoStatus("");
+    try {
+      if (await run(() => api.removeTribeLogo())) setLogoStatus("Logo removed.");
+    } finally { setLogoBusy(false); }
+  };
 
   const saveDesc = (e) => {
     e.preventDefault();
@@ -138,7 +168,7 @@ export function Properties({ state, run, go, setInfo }) {
               )}
               <br />
               <br />
-              <form method="post" encType="multipart/form-data" onSubmit={(e) => { e.preventDefault(); setInfo("Coats of arms are not available in this game."); }}>
+              <form method="post" encType="multipart/form-data" onSubmit={uploadLogo}>
                 <table className="vis">
                   <tbody>
                     <tr>
@@ -146,11 +176,19 @@ export function Properties({ state, run, go, setInfo }) {
                     </tr>
                     <tr>
                       <td>
-                        <input name="image" type="file" size="40" accept="image/*" maxLength="1048576" />
-                        <br />
-                        <span className="small">max. 300x200, max. 256kByte, (jpg, jpeg, png, gif)</span>
-                        <br />
-                        <input type="submit" className="btn" value="OK" />
+                        {tribe.logoRevision && <TribeLogoImage id={tribe.id} revision={tribe.logoRevision} name={tribe.name} />}
+                        {isFounder && (
+                          <>
+                            <input ref={logoInput} name="image" type="file" size="40" aria-label="Choose tribe logo" required accept="image/png,image/jpeg,image/gif" disabled={logoBusy} />
+                            <br />
+                            <span className="small">max. 300x200, max. 256 KiB (jpg, jpeg, png, gif). GIFs use the first frame.</span>
+                            <br />
+                            <input type="submit" className="btn" value="OK" disabled={logoBusy} />
+                            {tribe.logoRevision && <button type="button" className="btn" disabled={logoBusy} onClick={removeLogo}>Remove logo</button>}
+                            <div role="status">{logoStatus}</div>
+                          </>
+                        )}
+                        {!isFounder && !tribe.logoRevision && <small>No logo uploaded.</small>}
                       </td>
                     </tr>
                   </tbody>

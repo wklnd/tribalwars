@@ -35,6 +35,9 @@ public class Tribe {
     private String homepage;
     @Column(length = 128)
     private String irc;
+    // Small version marker; image bytes are kept in a separate table.
+    @Column(length = 36)
+    private String logoRevision;
     private boolean allowApply;
     @Column(length = 2000)
     private String applyTemplate;
@@ -55,6 +58,8 @@ public class Tribe {
     public void setHomepage(String homepage) { this.homepage = homepage; }
     public String getIrc() { return irc == null ? "" : irc; }
     public void setIrc(String irc) { this.irc = irc; }
+    public String getLogoRevision() { return logoRevision; }
+    public void setLogoRevision(String logoRevision) { this.logoRevision = logoRevision; }
     public boolean isAllowApply() { return allowApply; }
     public void setAllowApply(boolean allowApply) { this.allowApply = allowApply; }
     public String getApplyTemplate() { return applyTemplate == null ? "" : applyTemplate; }

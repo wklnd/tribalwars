@@ -39,6 +39,7 @@ public class TribeService {
     private final LiveUpdates live;
     private final WorldPoints worldPoints;
     private final TribeRepository tribes;
+    private final TribeLogoRepository logos;
     private final TribeMemberRepository members;
     private final TribeInvitationRepository invitations;
     private final TribeApplicationRepository applications;
@@ -50,13 +51,14 @@ public class TribeService {
     private final AchievementCounterRepository counters;
     private final ApplicationEventPublisher publisher;
 
-    public TribeService(LiveUpdates live, WorldPoints worldPoints, TribeRepository tribes, TribeMemberRepository members, TribeInvitationRepository invitations,
+    public TribeService(LiveUpdates live, WorldPoints worldPoints, TribeRepository tribes, TribeLogoRepository logos, TribeMemberRepository members, TribeInvitationRepository invitations,
                         TribeApplicationRepository applications, TribeEventRepository events, TribeRelationRepository relations, AccountRepository accounts,
                         VillageRepository villages, BuildingRepository buildings, AchievementCounterRepository counters,
                         ApplicationEventPublisher publisher) {
         this.live = live;
         this.worldPoints = worldPoints;
         this.tribes = tribes;
+        this.logos = logos;
         this.members = members;
         this.invitations = invitations;
         this.applications = applications;
@@ -232,7 +234,7 @@ public class TribeService {
     private Own own(Tribe t, Row row) {
         return new Own(t.getId(), t.getName(), t.getTag(), t.getDescription(), t.getAnnouncement(), t.getHomepage(), t.getIrc(),
                 t.isAllowApply(), t.getApplyTemplate(), row.members(), row.points(), row.rank(), row.villages(), row.pointsPerPlayer(),
-                row.pointsPerVillage(), row.kills(), t.getCreatedAt());
+                row.pointsPerVillage(), row.kills(), t.getCreatedAt(), t.getLogoRevision());
     }
 
     public int memberLimit(World world) { return (int) WorldSettings.number(world, "tribeMemberLimit"); }
@@ -318,7 +320,7 @@ public class TribeService {
         int required = free && t.isAllowApply() ? requiredPoints(world, tribeId, null) : 0;
         int mine = required > 0 ? standings(world).getOrDefault(viewer.getId(), new Standing(0, 0, 0)).points() : 0;
         boolean canApply = free && t.isAllowApply() && !full && !applied && !invited && mine >= required;
-        return new Profile(row(tribeId, world), t.getDescription(), t.getHomepage(), t.getIrc(), t.getCreatedAt(), own, memberRows(t, world),
+        return new Profile(row(tribeId, world), t.getDescription(), t.getHomepage(), t.getIrc(), t.getCreatedAt(), own, memberRows(t, world), t.getLogoRevision(),
                 canApply, applied, invited, t.isAllowApply() ? t.getApplyTemplate() : "", required, mine);
     }
 
@@ -616,6 +618,36 @@ public class TribeService {
         log(t.getId(), 7, actor.getId(), null, null);
     }
 
+    @Transactional
+    public void updateLogo(Account actor, World world, byte[] image) {
+        TribeMember member = require(actor, world, TribeRole.FOUND);
+        Tribe tribe = tribes.findById(member.getTribeId()).orElseThrow();
+        byte[] png = TribeLogoImages.validatedPng(image);
+        logos.save(new TribeLogo(tribe.getId(), png));
+        tribe.setLogoRevision(UUID.randomUUID().toString());
+        tribes.save(tribe);
+        log(tribe.getId(), 7, actor.getId(), null, null);
+    }
+
+    @Transactional
+    public void removeLogo(Account actor, World world) {
+        TribeMember member = require(actor, world, TribeRole.FOUND);
+        Tribe tribe = tribes.findById(member.getTribeId()).orElseThrow();
+        if (tribe.getLogoRevision() == null) return;
+        logos.deleteById(tribe.getId());
+        tribe.setLogoRevision(null);
+        tribes.save(tribe);
+        log(tribe.getId(), 7, actor.getId(), null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<byte[]> logo(Long tribeId, World world) {
+        if (tribes.findById(tribeId).filter(t -> world.getId().equals(t.getWorldId())).isEmpty()) {
+            return Optional.empty();
+        }
+        return logos.findById(tribeId).map(TribeLogo::getPng);
+    }
+
     @Transactional(noRollbackFor = TribeException.class) // NPCs try things that may be refused
     public void editRecruitment(Account actor, World world, boolean allowApply, String template) {
         TribeMember me = require(actor, world, TribeRole.FOUND);
@@ -664,6 +696,7 @@ public class TribeService {
         events.deleteByTribeId(tribeId);
         relations.deleteByTribeId(tribeId);
         relations.deleteByOtherTribeId(tribeId);
+        logos.deleteById(tribeId);
         tribes.deleteById(tribeId);
     }
 
@@ -751,6 +784,7 @@ public class TribeService {
     @Transactional(noRollbackFor = TribeException.class) // NPCs try things that may be refused
     public void deleteWorldData(Long worldId) {
         for (Tribe t : tribes.findByWorldId(worldId)) {
+            logos.deleteById(t.getId());
             events.deleteByTribeId(t.getId());
             relations.deleteByTribeId(t.getId());
             relations.deleteByOtherTribeId(t.getId());
