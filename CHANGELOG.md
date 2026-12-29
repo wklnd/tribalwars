@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-29
+- Players can upload, replace or remove a profile picture shared across all worlds in Settings > Profile.
+
 ## 2026-12-28
 - Tribe founders and leaders can upload a coat of arms to display on the tribe profile.
 

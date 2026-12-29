@@ -17,7 +17,7 @@ public class ProfileService {
     public record AchievementRow(String key, String name, String icon, int level, int maxLevel) {}
     // A war with an NPC (#118). opponent: the NPC; declaredOn: the NPC it was declared on (a tribe-mate of the opponent when
     public record Profile(String name, boolean npc, boolean own, boolean admin, int rank, int players, int points, List<VillageRow> villages,
-                          long kills, Instant memberSince, String description, String location, String birthday,
+                          long kills, Instant memberSince, String description, String location, String birthday, UUID pictureVersion,
                           List<AchievementRow> achievements, Long tribeId, String tribeName, String tribeTag, String tribeTitle) {}
 
     private final WorldPoints worldPoints;
@@ -63,7 +63,7 @@ public class ProfileService {
         int points = totals.get(account.getId());
         int rank = 1 + (int) totals.values().stream().filter(p -> p > points).count();
 
-        PlayerProfile p = profiles.findById(account.getId()).orElse(null);
+        var p = profiles.findDetailsByAccountId(account.getId()).orElse(null);
         long kills = counters.findByAccountIdAndWorldIdAndCounterKey(account.getId(), world.getId(), "kills").map(AchievementCounter::getValue).orElse(0L);
         List<AchievementRow> earned = achievements.list(account, world).stream().filter(e -> e.level() > 0)
                 .map(e -> new AchievementRow(e.key(), e.name(), e.key().equals("years_of_service") ? "years_of_service_" + Math.min(20, e.level()) : e.icon(), e.level(), e.maxLevel()))
@@ -77,7 +77,8 @@ public class ProfileService {
 
         return new Profile(account.getUsername(), account.isNpc(), own, account.isAdmin(),
                 rank, totals.size(), points, mine, kills, account.getCreatedAt(),
-                p == null ? "" : p.getDescription(), p == null ? "" : p.getLocation(), p == null ? "" : p.getBirthday(), earned,
+                p == null ? "" : Objects.toString(p.getDescription(), ""), p == null ? "" : Objects.toString(p.getLocation(), ""), p == null ? "" : Objects.toString(p.getBirthday(), ""),
+                p == null || account.isNpc() ? null : p.getPictureVersion(), earned,
                 tribe == null ? null : tribe.getId(), tribe == null ? null : tribe.getName(), tribe == null ? null : tribe.getTag(), title);
     }
 
@@ -97,14 +98,27 @@ public class ProfileService {
                 throw new IllegalArgumentException("The birthday must be a date like 1990-04-23.");
             }
         }
-        PlayerProfile p = profiles.findById(account.getId()).orElseGet(() -> {
-            PlayerProfile n = new PlayerProfile();
-            n.setAccountId(account.getId());
-            return n;
-        });
-        p.setDescription(description);
-        p.setLocation(location);
-        p.setBirthday(birthday);
-        profiles.save(p);
+        profiles.saveText(account.getId(), description, location, birthday);
+    }
+
+    @Transactional
+    public UUID uploadPicture(Account actor, byte[] image) {
+        if (actor.isNpc()) throw new IllegalArgumentException("Only players can upload pictures.");
+        byte[] png = UploadedImages.validatedPng(image, 270, 180, "profile picture");
+        UUID version = UUID.randomUUID();
+        profiles.savePicture(actor.getId(), png, version);
+        return version;
+    }
+
+    @Transactional
+    public void removePicture(Account actor) {
+        profiles.removePicture(actor.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] picture(String name, World world) {
+        return accounts.findByUsernameLower(name.trim().toLowerCase())
+                .filter(a -> !a.isNpc() && !villages.findByWorldAndOwner(world, a).isEmpty())
+                .map(a -> profiles.picture(a.getId())).orElse(null);
     }
 }
