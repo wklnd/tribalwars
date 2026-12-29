@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-29
+- A badge is shown when a daily bonus is available
+
 ## 2026-12-28
 - Tribe founders and leaders can upload a coat of arms to display on the tribe profile.
 

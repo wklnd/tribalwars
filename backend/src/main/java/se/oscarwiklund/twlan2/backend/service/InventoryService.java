@@ -113,6 +113,15 @@ public class InventoryService {
         return new DailyState(d.getCycleStart().plusDays(DAYS), unlocked(d), d.getOpened());
     }
 
+    // How many chests of the current cycle can be opened right now: unlocked and not opened yet (the menu badge).
+    @Transactional
+    public int claimableChests(Account a, World w) {
+        if (a == null || w == null) return 0;
+        DailyBonus d = cycle(a, w);
+        int unlocked = unlocked(d);
+        return unlocked - Integer.bitCount(d.getOpened() & ((1 << unlocked) - 1));
+    }
+
     // Any unlocked chest of the cycle can be opened, once; returns what it held.
     @Transactional
     public ItemType open(Account a, World w, int day) {

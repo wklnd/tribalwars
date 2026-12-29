@@ -537,7 +537,7 @@ export default function App() {
             <td className="topbar left" />
             <td className="topbar center">
               <ErrorBoundary resetKey={fetchedAt} fallback={() => null}>
-                <TopMenu go={go} unreadReports={unreadReports} newForumPost={village?.newForumPost ?? false} newMails={village?.newMails ?? 0} friendRequests={village?.friendRequests ?? 0} newItems={village?.newItems ?? 0} points={standing.points} rank={standing.rank} />
+                <TopMenu go={go} unreadReports={unreadReports} newForumPost={village?.newForumPost ?? false} newMails={village?.newMails ?? 0} friendRequests={village?.friendRequests ?? 0} newItems={village?.newItems ?? 0} dailyBonus={village?.claimableBonus ?? 0} points={standing.points} rank={standing.rank} />
               </ErrorBoundary>
             </td>
             <td className="topbar right" />
