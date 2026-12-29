@@ -247,7 +247,8 @@ public class GameFacade {
                 village.getWorld() == null ? 1000 : (int) WorldSettings.number(village.getWorld(), "mapSize"),
                 village.getOwner() == null ? 0 : (int) friendships.countByTargetIdAndAcceptedFalse(village.getOwner().getId()),
                 (int) inventoryService.newCount(village.getOwner(), village.getWorld()),
-                village.getItemBoosts() == null ? 0 : village.getItemBoosts()
+                village.getItemBoosts() == null ? 0 : village.getItemBoosts(),
+                inventoryService.claimableChests(village.getOwner(), village.getWorld())
         );
     }
 

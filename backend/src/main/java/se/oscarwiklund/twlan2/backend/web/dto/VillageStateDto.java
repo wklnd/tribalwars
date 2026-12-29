@@ -58,7 +58,8 @@ public record VillageStateDto(
         int mapSize,
         int friendRequests,
         int newItems,
-        int itemBoosts
+        int itemBoosts,
+        int claimableBonus
 ) {
     public record WorldVictoryDto(String type, Long wonTribeId, String wonTribeName, Instant wonAt) {}
 
