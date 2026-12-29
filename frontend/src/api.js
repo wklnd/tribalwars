@@ -160,6 +160,20 @@ export const api = {
     }),
   player: (name) => request("/players/" + encodeURIComponent(name)),
   playerStats: (name, range) => request("/players/" + encodeURIComponent(name) + "/stats?range=" + range),
+  profilePicture: async (name, signal) => {
+    const res = await fetch(BASE + "/players/" + encodeURIComponent(name) + "/picture",
+      { headers: requestHeaders(), signal, cache: "no-store" });
+    if (!res.ok) throw new Error("Could not load the profile picture.");
+    return res.blob();
+  },
+  uploadProfilePicture: file => {
+    const body = new FormData();
+    body.append("image", file);
+    const headers = requestHeaders();
+    delete headers["Content-Type"];
+    return request("/profile/picture", { method:"POST", headers, body });
+  },
+  removeProfilePicture: () => request("/profile/picture", { method:"DELETE" }),
   editProfile: (body) => request("/profile", { method: "PUT", body: JSON.stringify(body) }),
   achievements: () => request("/achievements"),
   unseenAchievements: () => request("/achievements/unseen", { method: "POST" }),

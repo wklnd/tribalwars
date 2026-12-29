@@ -19,6 +19,12 @@ public class PlayerProfile {
     @Column(length = 10)
     private String birthday;
 
+    @Column(name = "profile_picture", length = 262144)
+    private byte[] picture;
+
+    @Column(name = "picture_version")
+    private java.util.UUID pictureVersion;
+
     public Long getAccountId() { return accountId; }
     public void setAccountId(Long accountId) { this.accountId = accountId; }
     public String getDescription() { return description == null ? "" : description; }

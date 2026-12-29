@@ -2,6 +2,7 @@
 // Vacation mode, Delete account and Block player (blocked mail senders). The original has none of these pages, so they use game.css classes only.
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { PictureEditor } from "./ProfilePicture";
 import { ModeMenu } from "../lib/ui";
 import { BlockedSenders } from "./MailScreen";
 import { hashOf } from "../lib/nav";
@@ -21,12 +22,16 @@ const MODES = [
 ];
 
 function ProfileForm({ go }) {
+  const [pictureVersion, setPictureVersion] = useState(null);
   const [form, setForm] = useState(null);
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    api.player("me").then((p) => setForm({ description: p.description, location: p.location, birthday: p.birthday })).catch((e) => setError(e.message));
+    api.player("me").then((p) => {
+      setPictureVersion(p.pictureVersion);
+      setForm({ description: p.description, location: p.location, birthday: p.birthday });
+    }).catch((e) => setError(e.message));
   }, []);
 
   if (!form) return error ? <div className="error_box">{error}</div> : <p>Loading…</p>;
@@ -52,8 +57,9 @@ function ProfileForm({ go }) {
           <tr>
             <th colSpan="2">Profile</th>
           </tr>
+          <PictureEditor initialVersion={pictureVersion} />
           <tr>
-            <td width="130">Birthday:</td>
+            <td>Birthday:</td>
             <td><input type="date" value={form.birthday} onChange={set("birthday")} /></td>
           </tr>
           <tr>
@@ -61,7 +67,7 @@ function ProfileForm({ go }) {
             <td><input type="text" maxLength="60" size="30" value={form.location} onChange={set("location")} /></td>
           </tr>
           <tr>
-            <td valign="top">Profile text:</td>
+            <td valign="top">Personal text:</td>
             <td><textarea rows="12" cols="60" maxLength="4000" value={form.description} onChange={set("description")} /></td>
           </tr>
           <tr>

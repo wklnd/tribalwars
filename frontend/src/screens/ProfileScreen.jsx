@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { continentOf } from "../lib/military";
+import { ProfilePicture } from "./ProfilePicture";
 import { AwardImage } from "./achievements/AchievementsScreen";
 import { hashOf } from "../lib/nav";
 
@@ -100,10 +101,21 @@ export function ProfileScreen({ name, go }) {
               </p>
             </td>
             <td valign="top">
+              {p.pictureVersion && <>
+                <table className="vis" width="100%">
+                  <tbody>
+                    <tr><th>Profile</th></tr>
+                    <tr><td align="center">
+                      <ProfilePicture key={p.pictureVersion} name={p.name} version={p.pictureVersion} />
+                    </td></tr>
+                  </tbody>
+                </table>
+                <br />
+              </>}
               <table className="vis" width="100%">
                 <tbody>
                   <tr>
-                    <th>Profile text</th>
+                    <th>Personal text</th>
                   </tr>
                   <tr>
                     <td>
